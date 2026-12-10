@@ -3,7 +3,6 @@ import { createClient } from "@supabase/supabase-js";
 import { WebSplash, WebLanding, WebAuth } from "./webSite";
 import SupportChat, { WhatsAppSupport, SupportModeBox, TelegramSupport } from "./SupportChat";
 import CasinoHome, { ActivityPage } from "./Casino";
-import { QRCodeSVG } from "qrcode.react"; // npm i qrcode.react
 
 /* ClashX7 - Supabase version. Run schema.sql THEN schema_patch.sql. Admin / moderator panel: /#admin */
 // TEMP DEBUG: shows any JS error on screen (no PC console needed). Remove after the bug is fixed.
@@ -260,7 +259,7 @@ function UpiCheckout({ amount, session, onVerified }) {
     <div>
       <p style={{ fontSize: 13, color: "#333" }}>Pay <b>₹{order.amount}</b> to <b>{UPI_NAME}</b></p>
       {order.status === "PENDING" && <>
-        <div style={{ textAlign: "center", margin: "8px 0" }}><QRCodeSVG value={order.qrPayload} size={220} /></div>
+        <div style={{ textAlign: "center", margin: "8px 0" }}><img alt="UPI QR" width={220} height={220} src={"https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + encodeURIComponent(order.qrPayload)} /></div>
         <a className="btn" style={{ display: "block", textAlign: "center", textDecoration: "none", background: "#111" }} href={order.upiUri}>
           Open UPI app & pay ₹{order.amount}
         </a>
