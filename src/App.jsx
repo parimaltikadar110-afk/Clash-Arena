@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { WebSplash, WebLanding, WebAuth } from "./webSite";
 import SupportChat, { WhatsAppSupport, SupportModeBox, TelegramSupport } from "./SupportChat";
 import CasinoHome, { ActivityPage } from "./Casino";
+import { QRCodeSVG } from "qrcode.react"; // npm i qrcode.react
 
 /* ClashX7 - Supabase version. Run schema.sql THEN schema_patch.sql. Admin / moderator panel: /#admin */
 // TEMP DEBUG: shows any JS error on screen (no PC console needed). Remove after the bug is fixed.
@@ -178,6 +179,104 @@ const shrinkImage = async (file) => {
 const scrollParentOf = (el) => { let p = el && el.parentElement; while (p && p !== document.body) { const o = getComputedStyle(p).overflowY; if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p; p = p.parentElement; } return window; };
 const scrollPos = (sp) => (sp === window ? window.scrollY : sp.scrollTop);
 const restoreScroll = (sp, y) => { const go = () => { if (sp === window) window.scrollTo(0, y); else sp.scrollTop = y; }; go(); requestAnimationFrame(go); setTimeout(go, 150); };
+
+// ---------- Self-hosted UPI checkout (talks to /api/upi/*, see server/upi) ----------
+const UPI_STATUS_TEXT = {
+  PENDING: "Pay the amount, then enter the 12-digit UTR below.",
+  MANUAL_REVIEW: "Payment received, verifying. This usually takes a few minutes.",
+  VERIFIED: "Payment confirmed ✅",
+  EXPIRED: "This payment request expired. Please start again.",
+};
+function UpiCheckout({ amount, session, onVerified }) {
+  const [order, setOrder] = useState(null);
+  const [utr, setUtr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const timer = useRef(null);
+
+  const upiCall = async (path, body, method = "POST") => {
+    const r = await fetch("/api/upi/" + path, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Request failed");
+    return j;
+  };
+
+  // Amount changed -> the old QR is no longer valid, so reset
+  useEffect(() => { setOrder(null); setMsg(""); setUtr(""); }, [amount]);
+  useEffect(() => () => clearInterval(timer.current), []);
+
+  // Poll the order status while it is still open
+  useEffect(() => {
+    if (!order || order.status === "VERIFIED" || order.status === "EXPIRED") return;
+    timer.current = setInterval(async () => {
+      try {
+        const s = await upiCall("status/" + order.orderId, null, "GET");
+        setOrder(o => (o ? { ...o, ...s } : o));
+        if (s.status === "VERIFIED") { clearInterval(timer.current); onVerified && onVerified(s); }
+        if (s.status === "EXPIRED") clearInterval(timer.current);
+      } catch { /* temporary network error: keep polling */ }
+    }, 3000);
+    return () => clearInterval(timer.current);
+  }, [order?.orderId, order?.status]);
+
+  const createOrder = async () => {
+    setBusy(true); setMsg("");
+    try { setOrder(await upiCall("orders", { amount })); }
+    catch (e) { setMsg(e.message); }
+    setBusy(false);
+  };
+
+  const submitUtr = async () => {
+    const clean = utr.trim();
+    if (!/^\d{12}$/.test(clean)) return setMsg("UTR must be 12 digits");
+    setBusy(true); setMsg("");
+    try {
+      const r = await upiCall("submit-utr", { orderId: order.orderId, utr: clean });
+      if (r.status === "verified") {
+        setOrder(o => ({ ...o, status: "VERIFIED" }));
+        onVerified && onVerified(r);
+      } else {
+        setOrder(o => ({ ...o, status: "MANUAL_REVIEW" }));
+        setMsg("UTR received. We will confirm as soon as your bank alert arrives.");
+      }
+    } catch (e) { setMsg(e.message); }
+    setBusy(false);
+  };
+
+  if (!order) return (
+    <div>
+      <button className="btn" disabled={busy} onClick={createOrder}>
+        {busy ? "Please wait…" : `Generate QR for ₹${amount}`}
+      </button>
+      {msg && <p style={{ fontSize: 12, color: "#c00" }}>{msg}</p>}
+    </div>
+  );
+
+  return (
+    <div>
+      <p style={{ fontSize: 13, color: "#333" }}>Pay <b>₹{order.amount}</b> to <b>{UPI_NAME}</b></p>
+      {order.status === "PENDING" && <>
+        <div style={{ textAlign: "center", margin: "8px 0" }}><QRCodeSVG value={order.qrPayload} size={220} /></div>
+        <a className="btn" style={{ display: "block", textAlign: "center", textDecoration: "none", background: "#111" }} href={order.upiUri}>
+          Open UPI app & pay ₹{order.amount}
+        </a>
+      </>}
+      <p style={{ fontSize: 12, color: "#555", margin: "8px 0" }}>{UPI_STATUS_TEXT[order.status]}</p>
+      {(order.status === "PENDING" || order.status === "MANUAL_REVIEW") && <>
+        <div className="field"><label>UTR / Transaction ID (12 digits)</label>
+          <input inputMode="numeric" maxLength={12} value={utr} onChange={e => setUtr(e.target.value.replace(/\D/g, ""))} />
+        </div>
+        <button className="btn" disabled={busy || utr.length !== 12} onClick={submitUtr}>{busy ? "Checking…" : "Submit UTR"}</button>
+      </>}
+      {msg && <p style={{ fontSize: 12, color: "#c00" }}>{msg}</p>}
+      {order.status === "EXPIRED" && <button className="btn" onClick={() => setOrder(null)}>New payment</button>}
+    </div>
+  );
+}
 
 export default function App() {
   const [session,setSession] = useState(BOOT.c?BOOT.s:null), [ready,setReady] = useState(!!BOOT.c || !BOOT.s), [hash,setHash] = useState(window.location.hash);
@@ -1168,12 +1267,7 @@ export default function App() {
       const a=+f.a||0, act=gwActive(), gg=act.includes(gw)?gw:act[0], man=S.manual||{}, upi=man.upi_id||UPI_ID, upiName=man.upi_name||UPI_NAME, mine=deps.filter(d=>d.user_id===me.id).slice(0,8);
       h=<>{inp("a","Amount ₹ (min 10)","number")}<div style={{display:"flex",gap:6,marginBottom:12}}>{[50,100,200,500].map(x=><button key={x} className="sm" style={{flex:1}} onClick={()=>setF({...f,a:String(x)})}>₹{x}</button>)}</div>
         {!act.length&&<p className="empty">Deposits are temporarily unavailable.</p>}{act.length>1&&<Tabs list={act} cur={gg} set={setGw} flex/>}
-        {gg==="manual"&&<div style={{marginTop:10}}>
-          {man.qr_url&&<div style={{textAlign:"center"}}><img src={man.qr_url} alt="Pay QR" style={{width:230,maxWidth:"80%",borderRadius:8,border:"1px solid #eee"}}/><p style={{fontSize:11,color:"#777"}}>Scan with any UPI app and pay ₹{a||"…"}</p></div>}
-          <p style={{fontSize:12,color:"#555",margin:"8px 0",whiteSpace:"pre-wrap"}}>{upi&&<>UPI ID: <b style={{userSelect:"all"}}>{upi}</b> ({upiName})<br/></>}{man.note||"Pay the exact amount, then enter the UTR / transaction ID or upload the payment screenshot. Balance is added after admin verifies."}</p>
-          {a>=10&&upi&&<a className="btn" style={{display:"block",textAlign:"center",textDecoration:"none",background:"#111",marginBottom:10}} href={`upi://pay?pa=${upi}&pn=${encodeURIComponent(upiName)}&am=${a}&cu=INR&tn=ClashX7`}>Open UPI app & pay ₹{a}</a>}
-          {inp("u","UTR / Transaction ID (optional if screenshot)")}<label>Payment screenshot (optional if UTR)</label><input type="file" accept="image/*" onChange={e=>setF({...f,pf:e.target.files[0]})}/>
-          <button className="btn" disabled={busy} onClick={manualDep}>{busy?"Uploading…":"Submit for verification"}</button></div>}
+        {gg==="manual"&&<div style={{marginTop:10}}>{a>=10 ? <UpiCheckout amount={a} session={session} onVerified={()=>{say("Payment verified ✅ Balance updated");load()}}/> : <p style={{fontSize:12,color:"#555"}}>Enter an amount of at least ₹10 to see the payment QR.</p>}</div>}
         {gg==="zapupi"&&<div style={{marginTop:10}}><p style={{fontSize:12,color:"#555",marginBottom:8}}>Pay with any UPI app (GPay, PhonePe, Paytm…). Balance is added automatically after payment.</p><button className="btn gb" disabled={busy} onClick={()=>gwDep("zapupi")}>{busy?"Please wait…":`Pay ₹${a||""} with UPI`}</button></div>}
         {gg==="razorpay"&&<div style={{marginTop:10}}><p style={{fontSize:12,color:"#555",marginBottom:8}}>UPI, cards, netbanking & wallets. Balance is added automatically.</p><button className="btn gb" disabled={busy} onClick={()=>gwDep("razorpay")}>{busy?"Please wait…":`Pay ₹${a||""} with Razorpay`}</button></div>}
         {gg==="cashfree"&&<div style={{marginTop:10}}><p style={{fontSize:12,color:"#555",marginBottom:8}}>UPI, cards & netbanking. Balance is added automatically.</p><button className="btn gb" disabled={busy} onClick={()=>gwDep("cashfree")}>{busy?"Please wait…":`Pay ₹${a||""} with Cashfree`}</button></div>}
