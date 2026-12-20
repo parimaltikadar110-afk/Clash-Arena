@@ -5110,9 +5110,9 @@ function AutoKeno({ supabase, me, reload, say, cfg, onBack }) {
   );
 }
 
-/* ---------- Aviator 2 (flight view, server-synced clock, own art) ---------- */
+/* ---------- Aviator 2 (shared plane schedule, server-synced, own art) ---------- */
 const AVX = {
-  wrap: { minHeight: "100vh", background: "#070709", color: "#e5e7eb", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", paddingBottom: 100 },
+  wrap: { minHeight: "100vh", background: "#070709", color: "#e5e7eb", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", paddingBottom: 110 },
   bar: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", background: "#0d0d12", borderBottom: "1px solid #1a1a22" },
   hist: { display: "flex", gap: 6, overflowX: "auto", padding: "7px 10px", background: "#0d0d12", borderBottom: "1px solid #1a1a22" },
   chip: (m) => ({ flexShrink: 0, padding: "3px 8px", borderRadius: 6, fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: "#fff", background: m < 2 ? "#2f4fb8" : m < 10 ? "#6d28d9" : "#a21caf" }),
@@ -5133,130 +5133,108 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   const [mode, setMode] = useState("bet");
   const [bet, setBet] = useState(10);
   const [autoAt, setAutoAt] = useState(2);
-  const [round, setRound] = useState(null);        // { id, bet, startMs }
-  const [now, setNow] = useState(() => Date.now());
-  const [end, setEnd] = useState(null);            // { kind, multiplier, crash_point, payout }
-  const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [st, setSt] = useState(null);             // server state (shared plane schedule)
+  const [tick, setTick] = useState(() => Date.now());
   const [hist, setHist] = useState([]);
   const [mine, setMine] = useState([]);
   const [tab, setTab] = useState("mine");
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const offRef = useRef(0);                       // server clock minus device clock (ms)
   const cashingRef = useRef(false);
-  const clockOffRef = useRef(0);                   // server clock minus device clock (ms)
-  const startRef = useRef(0);                      // server start time of the round (ms)
 
-  const running = !!round && !end;
-  // elapsed seconds on the SERVER clock, so the plane matches the server's crash decision
-  const elapsed = running ? Math.max(0, (now + clockOffRef.current - startRef.current) / 1000) : 0;
-  const mult = running ? Math.floor(Math.exp(0.07 * elapsed) * 100) / 100 : (end?.multiplier || 1);
-  const cashAmt = Math.round(bet * mult * 100) / 100;
-  const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+  // poll the shared state; each reply re-syncs the clock (midpoint of the round trip)
+  const pollState = useCallback(async () => {
+    const t0 = Date.now();
+    const { data, error } = await supabase.rpc("aviator_state");
+    const t1 = Date.now();
+    if (error || !data?.success) return;
+    offRef.current = Number(data.server_ms) - (t0 + t1) / 2;
+    setSt(data);
+  }, [supabase]);
 
   const loadHist = useCallback(async () => {
-    const [g, m] = await Promise.all([supabase.rpc("crash_history"), supabase.rpc("crash_my_history")]);
+    const [g, m] = await Promise.all([supabase.rpc("crash_history"), supabase.rpc("aviator_my_history")]);
     if (!g.error && Array.isArray(g.data)) setHist(g.data);
     if (!m.error && Array.isArray(m.data)) setMine(m.data);
   }, [supabase]);
-  useEffect(() => { loadHist(); }, [loadHist]);
 
-  // fast UI tick while flying / cooling down
-  useEffect(() => {
-    if (!running && cooldownUntil <= Date.now()) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 50);
-    return () => clearInterval(id);
-  }, [running, cooldownUntil]);
+  useEffect(() => { pollState(); const id = setInterval(pollState, 200); return () => clearInterval(id); }, [pollState]);
+  useEffect(() => { const id = setInterval(() => setTick(Date.now()), 50); return () => clearInterval(id); }, []);
+  useEffect(() => { loadHist(); }, [loadHist, st?.round_id]);
 
-  // status poll every 200 ms; each reply re-syncs the clock to the server
-  useEffect(() => {
-    if (!running) return undefined;
-    const id = setInterval(async () => {
-      const t0 = Date.now();
-      const { data } = await supabase.rpc("casino_crash_status", { p_round: round.id });
-      const t1 = Date.now();
-      if (!data) return;
-      if (typeof data.elapsed === "number" && !data.crashed) {
-        const serverNow = startRef.current + data.elapsed * 1000;
-        clockOffRef.current = serverNow - (t0 + t1) / 2;
-      }
-      if (data.crashed) {
-        const cp = Number(data.crash_point);
-        setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0 });
-        setCooldownUntil(Date.now() + 4000);
-        setMsg(`Flew away at ${cp.toFixed(2)}x`);
-        loadHist();
-        reload && reload();
-      }
-    }, 200);
-    return () => clearInterval(id);
-  }, [running, round, supabase, reload, loadHist]);
-
-  const cash = async () => {
-    if (!running || cashingRef.current) return;
-    cashingRef.current = true;
-    setBusy(true);
-    try {
-      const { data, error } = await supabase.rpc("casino_crash_cashout", { p_round: round.id });
-      if (error || !data?.success) throw new Error(error?.message || "Cash-out failed");
-      if (data.crashed) {
-        const cp = Number(data.crash_point);
-        setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0 });
-        setCooldownUntil(Date.now() + 4000);
-        setMsg(`Too late. It flew away at ${cp.toFixed(2)}x`);
-      } else {
-        const m = Number(data.multiplier);
-        setEnd({ kind: "cashed", multiplier: m, crash_point: null, payout: Number(data.payout) });
-        setCooldownUntil(Date.now() + 4000);
-        setBal(Number(data.new_balance) || 0);
-        setMsg(`Cashed out at ${m.toFixed(2)}x · ${RM(Number(data.payout))}`);
-      }
-      loadHist();
-      reload && reload();
-    } catch (e) { say ? say(e.message, 1) : setMsg(e.message); }
-    finally { setBusy(false); cashingRef.current = false; }
-  };
+  // everything below is derived from the server clock, so every player sees the same plane
+  const nowS = tick + offRef.current;
+  const startMs = st ? Number(st.start_ms) : 0;
+  const phase = !st ? "loading" : nowS < startMs ? "waiting" : "flying";
+  const elapsed = phase === "flying" ? (nowS - startMs) / 1000 : 0;
+  const mult = phase === "flying" ? Math.max(1, Math.floor(Math.exp(0.07 * elapsed) * 100) / 100) : 1;
+  const countdown = phase === "waiting" ? Math.max(0, Math.ceil((startMs - nowS) / 1000)) : 0;
+  const myBet = st?.my_bet || null;
+  const hasOpen = !!myBet && myBet.status === "open";
+  const lc = st?.last_crash || null;
+  const crashAgo = lc ? nowS - Number(lc.crash_ms) : Infinity;
+  const showCrash = phase === "waiting" && lc && crashAgo < 6000;
+  const cashAmt = hasOpen ? Math.round(Number(myBet.bet) * mult * 100) / 100 : 0;
 
   // auto cash-out at the chosen multiplier (the server still validates it)
   useEffect(() => {
-    if (running && mode === "auto" && mult >= autoAt && !cashingRef.current) cash();
-  }, [mult, running, mode, autoAt]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (phase === "flying" && hasOpen && mode === "auto" && mult >= autoAt && !cashingRef.current) cash();
+  }, [mult, phase, hasOpen, mode, autoAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const launch = async () => {
-    if (busy || running || cooldown > 0) return;
+  const placeBet = async () => {
+    if (busy || phase !== "waiting" || hasOpen) return;
     if (bet < MIN) return setMsg(`Minimum bet ${R(MIN)}`);
     if (bet > bal) return setMsg("Balance too low");
-    setBusy(true); setMsg(""); setEnd(null);
-    const t0 = Date.now();
-    try {
-      const { data, error } = await supabase.rpc("casino_crash_start", { p_game: "aviator2", p_bet: bet });
-      const t1 = Date.now();
-      if (error || !data?.success) throw new Error(error?.message || "Could not start");
-      startRef.current = Number(data.started_ms);
-      clockOffRef.current = Number(data.server_ms) - (t0 + t1) / 2;
-      setNow(Date.now());
-      setRound({ id: data.round_id, bet, startMs: Number(data.started_ms) });
-      setBal(Number(data.new_balance) || 0);
-      reload && reload();
-    } catch (e) { say ? say(e.message, 1) : setMsg(e.message); }
-    finally { setBusy(false); }
+    setBusy(true); setMsg("");
+    const { data, error } = await supabase.rpc("aviator_bet", { p_bet: bet });
+    setBusy(false);
+    if (error || !data?.success) return setMsg(error?.message || "Could not place bet");
+    setBal(Number(data.new_balance) || 0);
+    setMsg(`Bet placed: ${RM(bet)}. Cash out during the flight.`);
+    reload && reload();
+    pollState();
   };
 
-  const changeBet = (v) => { if (!running) setBet(Math.min(MAX, Math.max(MIN, Math.round(+v) || MIN))); };
+  const cash = async () => {
+    if (cashingRef.current || !hasOpen || !st) return;
+    cashingRef.current = true;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("aviator_cashout", { p_round: st.round_id });
+    setBusy(false);
+    cashingRef.current = false;
+    if (error || !data?.success) return setMsg(error?.message || "Cash-out failed");
+    if (data.crashed) {
+      setMsg(`Too late. It flew away at ${Number(data.crash_point).toFixed(2)}x`);
+    } else {
+      setBal(Number(data.new_balance) || 0);
+      setMsg(`Cashed out at ${Number(data.multiplier).toFixed(2)}x · ${RM(Number(data.payout))}`);
+      reload && reload();
+    }
+    pollState();
+    loadHist();
+  };
+
+  const changeBet = (v) => { if (phase === "waiting") setBet(Math.min(MAX, Math.max(MIN, Math.round(+v) || MIN))); };
 
   // plane and trail geometry (stage units: 300 x 200)
   const planeX = 236;
   const planeY = Math.max(24, 118 - Math.min(92, (mult - 1) * 46));
   const tiltDeg = -Math.min(16, (mult - 1) * 9);
-  const crashed = end?.kind === "crashed";
-  const cashed = end?.kind === "cashed";
-  const flyingOut = crashed && !running;
-  const numColor = crashed ? "#ff3b30" : cashed ? "#34d399" : "#f5f5f5";
+  const flyingOut = showCrash && crashAgo < 1400;
+  const numColor = phase === "flying" ? "#f5f5f5" : showCrash ? "#ff3b30" : "#f5f5f5";
   const trail = `M 0 178 Q ${planeX * 0.5} ${planeY + 60} ${planeX} ${planeY}`;
-  const stateText = running ? "FLYING" : crashed ? `FLEW AWAY! ${Number(end.crash_point).toFixed(2)}x` : cashed ? "CASHED OUT" : cooldown > 0 ? "WAITING FOR NEXT ROUND" : "PLACE YOUR BET";
+
+  let big, label;
+  if (phase === "flying") { big = `${mult.toFixed(2)}x`; label = "FLYING"; }
+  else if (showCrash) { big = `${Number(lc.crash_point).toFixed(2)}x`; label = "FLEW AWAY!"; }
+  else { big = `${countdown}s`; label = hasOpen ? "BET PLACED · TAKE-OFF SOON" : "NEXT PLANE TAKES OFF IN"; }
+
+  const topList = [...hist].sort((x, y) => Number(y.crash_point) - Number(x.crash_point)).slice(0, 50);
 
   return (
     <div style={AVX.wrap}>
-      <style>{`@keyframes avDrift{from{background-position:0 0}to{background-position:-80px 0}}@keyframes avPulse{0%,100%{opacity:.5}50%{opacity:1}}`}</style>
+      <style>{`@keyframes avDrift{from{background-position:0 0}to{background-position:-80px 0}}`}</style>
 
       <div style={AVX.bar}>
         <button onClick={onBack} style={{ ...AVX.small(false), flex: "none", padding: "6px 12px" }}>‹ Lobby</button>
@@ -5265,17 +5243,14 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
       </div>
 
       <div style={AVX.hist}>
-        {hist.length === 0 && <span style={{ fontSize: 12, opacity: .6 }}>No rounds yet</span>}
-        {hist.map((h) => (
-          <span key={h.id} style={AVX.chip(Number(h.crash_point))}>{Number(h.crash_point).toFixed(2)}x</span>
-        ))}
+        {hist.length === 0 && <span style={{ fontSize: 12, opacity: .6 }}>No planes yet</span>}
+        {hist.map((h) => <span key={h.id} style={AVX.chip(Number(h.crash_point))}>{Number(h.crash_point).toFixed(2)}x</span>)}
       </div>
 
       <div style={AVX.stage}>
-        {/* drifting grid gives the sense of speed while flying */}
         <div style={{ position: "absolute", inset: 0, opacity: .35,
           backgroundImage: "linear-gradient(90deg,#ffffff10 1px,transparent 1px),linear-gradient(#ffffff08 1px,transparent 1px)",
-          backgroundSize: "40px 40px", animation: running ? "avDrift 1.2s linear infinite" : "none" }} />
+          backgroundSize: "40px 40px", animation: phase === "flying" ? "avDrift 1.2s linear infinite" : "none" }} />
 
         <svg viewBox="0 0 300 200" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
           <defs>
@@ -5286,16 +5261,15 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
             </linearGradient>
             <filter id="avGlow"><feGaussianBlur stdDeviation="2.2" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
           </defs>
-          {(running || crashed) && (
-            <path d={trail} fill="none" stroke="url(#avTrail)" strokeWidth="4" strokeLinecap="round" filter="url(#avGlow)" opacity={crashed ? .35 : 1} />
+          {phase === "flying" && (
+            <path d={trail} fill="none" stroke="url(#avTrail)" strokeWidth="4" strokeLinecap="round" filter="url(#avGlow)" />
           )}
         </svg>
 
-        {/* the plane: flies to the right and up while flying, leaves the screen when it crashes */}
-        {(running || flyingOut) && (
+        {(phase === "flying" || flyingOut) && (
           <div style={{ position: "absolute", left: `${(planeX / 300) * 100}%`, top: `${(planeY / 200) * 100}%`,
             transform: `translate(-50%,-50%) rotate(${tiltDeg}deg) translateX(${flyingOut ? "120vw" : "0"})`,
-            transition: flyingOut ? "transform .9s ease-in, opacity .9s" : "top .05s linear",
+            transition: flyingOut ? "transform 1.2s ease-in, opacity 1.2s" : "top .05s linear",
             opacity: flyingOut ? 0 : 1, filter: "drop-shadow(0 6px 12px #000c)" }}>
             <svg width="92" height="40" viewBox="0 0 92 40">
               <path d="M6 22 L62 19 L80 6 L86 8 L74 21 L88 23 L74 25 L86 38 L80 40 L62 27 L6 24Z" fill="#f8fafc" />
@@ -5306,11 +5280,8 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
         )}
 
         <div style={{ position: "absolute", left: 0, right: 0, top: 18, textAlign: "center", pointerEvents: "none" }}>
-          <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1.4, color: crashed ? "#ff3b30" : "#a1a1aa",
-            animation: cooldown > 0 ? "avPulse 1.2s infinite" : "none" }}>{stateText}</div>
-          <div style={{ fontSize: 60, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: numColor, textShadow: "0 4px 22px #000", lineHeight: 1.05, marginTop: 2 }}>
-            {cooldown > 0 && !running ? cooldown : `${mult.toFixed(2)}x`}
-          </div>
+          <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1.4, color: showCrash ? "#ff3b30" : "#a1a1aa" }}>{label}</div>
+          <div style={{ fontSize: 60, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: numColor, textShadow: "0 4px 22px #000", lineHeight: 1.05, marginTop: 2 }}>{big}</div>
         </div>
       </div>
 
@@ -5321,29 +5292,29 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
         </div>
 
         <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
-          <button disabled={running} onClick={() => changeBet(bet - 10)} style={AVX.step}>−</button>
-          <input type="number" value={bet} disabled={running} onChange={e => setBet(+e.target.value || 0)} onBlur={e => changeBet(e.target.value)} style={AVX.input} />
-          <button disabled={running} onClick={() => changeBet(bet + 10)} style={AVX.step}>+</button>
+          <button disabled={phase !== "waiting" || hasOpen} onClick={() => changeBet(bet - 10)} style={AVX.step}>−</button>
+          <input type="number" value={bet} disabled={phase !== "waiting" || hasOpen} onChange={e => setBet(+e.target.value || 0)} onBlur={e => changeBet(e.target.value)} style={AVX.input} />
+          <button disabled={phase !== "waiting" || hasOpen} onClick={() => changeBet(bet + 10)} style={AVX.step}>+</button>
         </div>
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-          {[10, 25, 100, 500].map(v => <button key={v} disabled={running} onClick={() => changeBet(v)} style={AVX.small(bet === v)}>{v.toLocaleString("en-IN")}</button>)}
+          {[10, 25, 100, 500].map(v => <button key={v} disabled={phase !== "waiting" || hasOpen} onClick={() => changeBet(v)} style={AVX.small(bet === v)}>{v.toLocaleString("en-IN")}</button>)}
         </div>
 
         {mode === "auto" && (
           <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-            {[1.5, 2, 5, 10].map(v => <button key={v} disabled={running} onClick={() => setAutoAt(v)} style={AVX.small(autoAt === v)}>Cash at {v}x</button>)}
+            {[1.5, 2, 5, 10].map(v => <button key={v} onClick={() => setAutoAt(v)} style={AVX.small(autoAt === v)}>Cash at {v}x</button>)}
           </div>
         )}
 
-        {!running ? (
-          <button disabled={busy || cooldown > 0} onClick={launch}
-            style={{ width: "100%", height: 56, borderRadius: 10, border: "none", cursor: busy || cooldown > 0 ? "not-allowed" : "pointer", color: "#04130a", fontWeight: 900, fontSize: 18, background: cooldown > 0 ? "#26303a" : "#22c55e", opacity: busy ? .6 : 1, boxShadow: cooldown > 0 ? "none" : "0 6px 18px #16a34a55" }}>
-            {cooldown > 0 ? `NEXT ROUND IN ${cooldown}s` : `BET ${R(bet)}`}
-          </button>
-        ) : (
+        {phase === "flying" && hasOpen ? (
           <button disabled={busy} onClick={cash}
             style={{ width: "100%", height: 56, borderRadius: 10, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#1c1202", fontWeight: 900, fontSize: 18, background: "linear-gradient(90deg,#fde68a,#f59e0b)", opacity: busy ? .6 : 1, boxShadow: "0 6px 18px #f59e0b55" }}>
             CASH OUT {RM(cashAmt)}
+          </button>
+        ) : (
+          <button disabled={busy || phase !== "waiting" || hasOpen} onClick={placeBet}
+            style={{ width: "100%", height: 56, borderRadius: 10, border: "none", cursor: phase === "waiting" && !hasOpen ? "pointer" : "not-allowed", color: "#04130a", fontWeight: 900, fontSize: 18, background: phase === "waiting" && !hasOpen ? "#22c55e" : "#26303a", opacity: busy ? .6 : 1 }}>
+            {phase === "flying" ? "PLANE IN FLIGHT" : hasOpen ? "BET PLACED" : `BET ${R(bet)}`}
           </button>
         )}
         <div style={{ textAlign: "center", minHeight: 18, marginTop: 8, fontSize: 12, fontWeight: 700, color: "#fde68a" }}>{msg}</div>
@@ -5356,23 +5327,23 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
         </div>
         <div style={{ maxHeight: 150, overflowY: "auto", padding: "0 10px 10px" }}>
           {tab === "mine" && (mine.length === 0
-            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>Your last 50 rounds appear here.</div>
+            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>Your last 50 bets appear here.</div>
             : mine.map((r, i) => {
                 const won = r.status === "cashed";
-                const net = won ? Number(r.payout) - Number(r.bet) : -Number(r.bet);
+                const net = won ? Number(r.payout) - Number(r.bet) : (r.status === "lost" ? -Number(r.bet) : 0);
                 return (
                   <div key={r.id || i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1a1a22" : "none", fontVariantNumeric: "tabular-nums" }}>
                     <span>{RM(Number(r.bet))}</span>
-                    <span style={{ color: "#a1a1aa" }}>{Number(r.crash_point).toFixed(2)}x</span>
-                    <span style={{ textAlign: "right", fontWeight: 800, color: net >= 0 ? "#34d399" : "#ff3b30" }}>{net >= 0 ? `+${RM(net)}` : `-${RM(-net)}`}</span>
+                    <span style={{ color: "#a1a1aa" }}>{r.crash_point != null ? `${Number(r.crash_point).toFixed(2)}x` : "in flight"}</span>
+                    <span style={{ textAlign: "right", fontWeight: 800, color: net >= 0 ? "#34d399" : "#ff3b30" }}>{r.status === "open" ? "open" : net >= 0 ? `+${RM(net)}` : `-${RM(-net)}`}</span>
                   </div>
                 );
               }))}
-          {tab === "top" && (hist.length === 0
-            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>No rounds yet.</div>
-            : [...hist].sort((x, y) => Number(y.crash_point) - Number(x.crash_point)).map((h, i) => (
+          {tab === "top" && (topList.length === 0
+            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>No planes yet.</div>
+            : topList.map((h, i) => (
                 <div key={h.id} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1a1a22" : "none" }}>
-                  <span style={{ color: "#a1a1aa" }}>Round #{h.id}</span>
+                  <span style={{ color: "#a1a1aa" }}>Plane #{h.id}</span>
                   <span style={{ textAlign: "right", fontWeight: 800, color: Number(h.crash_point) >= 10 ? "#e879f9" : Number(h.crash_point) >= 2 ? "#a78bfa" : "#60a5fa" }}>{Number(h.crash_point).toFixed(2)}x</span>
                 </div>
               )))}
