@@ -5124,7 +5124,79 @@ const AVX = {
   input: { flex: 1, minWidth: 0, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#0a0a0f", color: "#f8fafc", fontWeight: 800, fontSize: 15, textAlign: "center", boxSizing: "border-box" },
 };
 
-function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
+/* ---------- Aviator sound (synthesised) ---------- */
+const AVS = (() => {
+  let hum = null;
+  const live = () => { const ac = getAC(); return ac && soundOn() ? ac : null; };
+  const noise = (ac, secs) => {
+    const b = ac.createBuffer(1, Math.floor(ac.sampleRate * secs), ac.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource(); src.buffer = b; return src;
+  };
+  return {
+    launch() {                       // take-off whoosh
+      const ac = live(); if (!ac) return;
+      const t = ac.currentTime, src = noise(ac, 1.3);
+      const f = ac.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 1.4;
+      f.frequency.setValueAtTime(350, t); f.frequency.exponentialRampToValueAtTime(3200, t + 1.1);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.4, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0005, t + 1.2);
+      src.connect(f).connect(g).connect(ac.destination); src.start(t); src.stop(t + 1.3);
+    },
+    engineStart() {                  // engine hum during flight
+      const ac = live(); if (!ac || hum) return;
+      const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = 70;
+      const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 420;
+      const g = ac.createGain(); g.gain.value = 0.0001;
+      g.gain.exponentialRampToValueAtTime(0.07, ac.currentTime + 0.6);
+      o.connect(f).connect(g).connect(ac.destination); o.start(); hum = { o, g, f };
+    },
+    engineUpdate(m) {                // pitch rises with the multiplier
+      const ac = getAC(); if (!hum || !ac) return;
+      hum.o.frequency.setTargetAtTime(70 + Math.min(150, (m - 1) * 38), ac.currentTime, 0.25);
+      hum.f.frequency.setTargetAtTime(420 + Math.min(1100, (m - 1) * 190), ac.currentTime, 0.25);
+    },
+    engineStop() {
+      const ac = getAC(); if (!hum || !ac) { hum = null; return; }
+      const h = hum; hum = null;
+      h.g.gain.setTargetAtTime(0.0001, ac.currentTime, 0.12);
+      setTimeout(() => { try { h.o.stop(); } catch {} }, 600);
+    },
+    boom() {                         // crash explosion
+      const ac = live(); if (!ac) return;
+      const t = ac.currentTime;
+      const o = ac.createOscillator(); o.type = "sine";
+      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
+      const og = ac.createGain(); og.gain.setValueAtTime(0.8, t); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.9);
+      o.connect(og).connect(ac.destination); o.start(t); o.stop(t + 1);
+      const src = noise(ac, 1), f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 900;
+      const g = ac.createGain(); g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.9);
+      src.connect(f).connect(g).connect(ac.destination); src.start(t); src.stop(t + 1);
+    },
+    chime() {                        // cash-out
+      const ac = live(); if (!ac) return;
+      const t = ac.currentTime;
+      [659.25, 783.99, 987.77, 1318.5].forEach((fr, i) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = "triangle"; o.frequency.setValueAtTime(fr, t + i * 0.07);
+        g.gain.setValueAtTime(0.0001, t + i * 0.07);
+        g.gain.exponentialRampToValueAtTime(0.2, t + i * 0.07 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.07 + 0.45);
+        o.connect(g).connect(ac.destination); o.start(t + i * 0.07); o.stop(t + i * 0.07 + 0.5);
+      });
+    },
+  };
+})();
+
+// flight path: from the bottom-left corner to the top-right corner (stage coordinates in %)
+const avPath = (t) => {
+  const p = 1 - Math.exp(-0.3 * t);
+  return [4 + 90 * p, 90 - 80 * p - 5 * Math.sin(p * Math.PI)];
+};
+
+function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBack }) {
+  const title = variant === "aviator" ? "AVIATOR" : "AVIATOR 2";
   const MIN = +cfg?.min_bet || 10, MAX = +cfg?.max_bet || 50000;
   const start0 = (Number(me.balance) || 0) + (Number(me.winnings) || 0);
   const [bal, setBal] = useState(start0);
@@ -5133,17 +5205,18 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   const [mode, setMode] = useState("bet");
   const [bet, setBet] = useState(10);
   const [autoAt, setAutoAt] = useState(2);
-  const [st, setSt] = useState(null);             // server state (shared plane schedule)
+  const [st, setSt] = useState(null);
   const [tick, setTick] = useState(() => Date.now());
   const [hist, setHist] = useState([]);
   const [mine, setMine] = useState([]);
   const [tab, setTab] = useState("mine");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const offRef = useRef(0);                       // server clock minus device clock (ms)
+  const offRef = useRef(0);
   const cashingRef = useRef(false);
+  const prevPhaseRef = useRef("");
+  const prevCrashRef = useRef(null);
 
-  // poll the shared state; each reply re-syncs the clock (midpoint of the round trip)
   const pollState = useCallback(async () => {
     const t0 = Date.now();
     const { data, error } = await supabase.rpc("aviator_state");
@@ -5160,10 +5233,9 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   }, [supabase]);
 
   useEffect(() => { pollState(); const id = setInterval(pollState, 200); return () => clearInterval(id); }, [pollState]);
-  useEffect(() => { const id = setInterval(() => setTick(Date.now()), 50); return () => clearInterval(id); }, []);
+  useEffect(() => { const id = setInterval(() => setTick(Date.now()), 40); return () => clearInterval(id); }, []);
   useEffect(() => { loadHist(); }, [loadHist, st?.round_id]);
 
-  // everything below is derived from the server clock, so every player sees the same plane
   const nowS = tick + offRef.current;
   const startMs = st ? Number(st.start_ms) : 0;
   const phase = !st ? "loading" : nowS < startMs ? "waiting" : "flying";
@@ -5174,8 +5246,24 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   const hasOpen = !!myBet && myBet.status === "open";
   const lc = st?.last_crash || null;
   const crashAgo = lc ? nowS - Number(lc.crash_ms) : Infinity;
-  const showCrash = phase === "waiting" && lc && crashAgo < 6000;
+  const showCrash = phase === "waiting" && !!lc && crashAgo < 6000;
   const cashAmt = hasOpen ? Math.round(Number(myBet.bet) * mult * 100) / 100 : 0;
+
+  // ----- sound + phase transitions -----
+  useEffect(() => {
+    const prev = prevPhaseRef.current;
+    if (phase === "flying" && prev !== "flying") { AVS.launch(); AVS.engineStart(); }
+    if (phase !== "flying" && prev === "flying") AVS.engineStop();
+    prevPhaseRef.current = phase;
+  }, [phase]);
+  useEffect(() => { if (phase === "flying") AVS.engineUpdate(mult); }, [mult, phase]);
+  useEffect(() => {
+    const key = lc ? lc.round_id : null;
+    if (key && prevCrashRef.current !== key) {
+      prevCrashRef.current = key;
+      if (crashAgo < 3000) AVS.boom();
+    }
+  }, [lc, crashAgo]);
 
   // auto cash-out at the chosen multiplier (the server still validates it)
   useEffect(() => {
@@ -5207,6 +5295,7 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
     if (data.crashed) {
       setMsg(`Too late. It flew away at ${Number(data.crash_point).toFixed(2)}x`);
     } else {
+      AVS.chime();
       setBal(Number(data.new_balance) || 0);
       setMsg(`Cashed out at ${Number(data.multiplier).toFixed(2)}x · ${RM(Number(data.payout))}`);
       reload && reload();
@@ -5217,13 +5306,15 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
 
   const changeBet = (v) => { if (phase === "waiting") setBet(Math.min(MAX, Math.max(MIN, Math.round(+v) || MIN))); };
 
-  // plane and trail geometry (stage units: 300 x 200)
-  const planeX = 236;
-  const planeY = Math.max(24, 118 - Math.min(92, (mult - 1) * 46));
-  const tiltDeg = -Math.min(16, (mult - 1) * 9);
-  const flyingOut = showCrash && crashAgo < 1400;
-  const numColor = phase === "flying" ? "#f5f5f5" : showCrash ? "#ff3b30" : "#f5f5f5";
-  const trail = `M 0 178 Q ${planeX * 0.5} ${planeY + 60} ${planeX} ${planeY}`;
+  // ----- geometry -----
+  const [px, py] = avPath(elapsed);
+  const [qx, qy] = avPath(elapsed + 0.05);
+  const angle = Math.atan2(qy - py, qx - px) * 180 / Math.PI;      // plane points along its flight path
+  const trailPts = [];
+  for (let i = 0; i <= 40; i++) { const t = (elapsed * i) / 40; const [x, y] = avPath(t); trailPts.push(`${x},${y}`); }
+  const crashT = lc ? Math.log(Number(lc.crash_point)) / 0.07 : 0;
+  const [cx, cy] = avPath(crashT);                                 // where the plane exploded
+  const flyingOut = showCrash && crashAgo < 1200;
 
   let big, label;
   if (phase === "flying") { big = `${mult.toFixed(2)}x`; label = "FLYING"; }
@@ -5234,11 +5325,17 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
 
   return (
     <div style={AVX.wrap}>
-      <style>{`@keyframes avDrift{from{background-position:0 0}to{background-position:-80px 0}}`}</style>
+      <style>{`
+        @keyframes avDrift{from{background-position:0 0}to{background-position:-80px 0}}
+        @keyframes avBoom{0%{transform:scale(.2);opacity:1}60%{opacity:.9}100%{transform:scale(3.2);opacity:0}}
+        @keyframes avSpark{0%{transform:rotate(var(--a)) translateY(0);opacity:1}100%{transform:rotate(var(--a)) translateY(-70px);opacity:0}}
+        @keyframes avJet{0%,100%{filter:drop-shadow(0 0 6px #ff3b3088)}50%{filter:drop-shadow(0 0 14px #ff8a3bcc)}}
+        @keyframes avGlowIdle{0%,100%{opacity:.35}50%{opacity:.7}}
+      `}</style>
 
       <div style={AVX.bar}>
         <button onClick={onBack} style={{ ...AVX.small(false), flex: "none", padding: "6px 12px" }}>‹ Lobby</button>
-        <div style={{ fontWeight: 900, letterSpacing: 1, color: "#ff3b30" }}>AVIATOR 2</div>
+        <div style={{ fontWeight: 900, letterSpacing: 1, color: "#ff3b30" }}>{title}</div>
         <div style={{ fontWeight: 800, color: "#fde68a", fontSize: 13 }}>{R(bal)}</div>
       </div>
 
@@ -5247,41 +5344,60 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
         {hist.map((h) => <span key={h.id} style={AVX.chip(Number(h.crash_point))}>{Number(h.crash_point).toFixed(2)}x</span>)}
       </div>
 
-      <div style={AVX.stage}>
-        <div style={{ position: "absolute", inset: 0, opacity: .35,
+      <div style={{ ...AVX.stage, height: 320 }}>
+        {/* moving grid while flying, faint glow when waiting */}
+        <div style={{ position: "absolute", inset: 0, opacity: phase === "flying" ? .45 : .2,
           backgroundImage: "linear-gradient(90deg,#ffffff10 1px,transparent 1px),linear-gradient(#ffffff08 1px,transparent 1px)",
-          backgroundSize: "40px 40px", animation: phase === "flying" ? "avDrift 1.2s linear infinite" : "none" }} />
+          backgroundSize: "44px 44px", animation: phase === "flying" ? "avDrift 1s linear infinite" : "none" }} />
+        <div style={{ position: "absolute", left: "-10%", bottom: "-30%", width: "70%", height: "90%", borderRadius: "50%",
+          background: "radial-gradient(closest-side,#ff3b3033,transparent)", animation: "avGlowIdle 3s ease-in-out infinite" }} />
 
-        <svg viewBox="0 0 300 200" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-          <defs>
-            <linearGradient id="avTrail" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#ff3b30" stopOpacity="0" />
-              <stop offset=".6" stopColor="#ff3b30" stopOpacity=".9" />
-              <stop offset="1" stopColor="#ffb020" stopOpacity="1" />
-            </linearGradient>
-            <filter id="avGlow"><feGaussianBlur stdDeviation="2.2" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
-          </defs>
-          {phase === "flying" && (
-            <path d={trail} fill="none" stroke="url(#avTrail)" strokeWidth="4" strokeLinecap="round" filter="url(#avGlow)" />
-          )}
-        </svg>
+        {/* trail: the path the plane has already flown */}
+        {phase === "flying" && (
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+            <defs>
+              <linearGradient id="avTrail" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0" stopColor="#ff3b30" stopOpacity="0" />
+                <stop offset=".65" stopColor="#ff3b30" stopOpacity=".9" />
+                <stop offset="1" stopColor="#ffb020" stopOpacity="1" />
+              </linearGradient>
+              <filter id="avGlow"><feGaussianBlur stdDeviation="0.9" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+            </defs>
+            <polyline points={trailPts.join(" ")} fill="none" stroke="url(#avTrail)" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" filter="url(#avGlow)" />
+          </svg>
+        )}
 
-        {(phase === "flying" || flyingOut) && (
-          <div style={{ position: "absolute", left: `${(planeX / 300) * 100}%`, top: `${(planeY / 200) * 100}%`,
-            transform: `translate(-50%,-50%) rotate(${tiltDeg}deg) translateX(${flyingOut ? "120vw" : "0"})`,
-            transition: flyingOut ? "transform 1.2s ease-in, opacity 1.2s" : "top .05s linear",
-            opacity: flyingOut ? 0 : 1, filter: "drop-shadow(0 6px 12px #000c)" }}>
-            <svg width="92" height="40" viewBox="0 0 92 40">
-              <path d="M6 22 L62 19 L80 6 L86 8 L74 21 L88 23 L74 25 L86 38 L80 40 L62 27 L6 24Z" fill="#f8fafc" />
-              <path d="M18 21 L60 20 L60 22 L18 23Z" fill="#ff3b30" />
-              <circle cx="10" cy="23" r="3" fill="#ff3b30" />
-            </svg>
+        {/* the jet, flying from the bottom-left corner to the top-right corner */}
+        {(phase === "flying" || flyingOut) && (() => {
+          const [x, y] = flyingOut ? avPath(crashT + 0.6) : [px, py];
+          return (
+            <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: `translate(-50%,-50%) rotate(${angle}deg)`,
+              transition: flyingOut ? "left .6s ease-in, top .6s ease-in, opacity .6s" : "none", opacity: flyingOut ? 0 : 1,
+              animation: "avJet 0.6s ease-in-out infinite" }}>
+              <svg width="84" height="36" viewBox="0 0 84 36">
+                <path d="M4 18 L56 15 L72 4 L78 6 L68 16 L80 18 L68 20 L78 30 L72 32 L56 21 L4 18Z" fill="#f8fafc" />
+                <path d="M16 17 L52 16 L52 19 L16 19Z" fill="#ff3b30" />
+                <path d="M4 18 L-14 12 L-10 18 L-14 24Z" fill="#ff8a3b" opacity=".9" />
+              </svg>
+            </div>
+          );
+        })()}
+
+        {/* explosion where the plane crashed */}
+        {showCrash && crashAgo < 1400 && (
+          <div style={{ position: "absolute", left: `${cx}%`, top: `${cy}%`, width: 0, height: 0 }}>
+            <div style={{ position: "absolute", left: -40, top: -40, width: 80, height: 80, borderRadius: "50%",
+              background: "radial-gradient(circle,#fff7ed 0%,#fb923c 35%,#ef4444 60%,transparent 70%)", animation: "avBoom 1s ease-out forwards" }} />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map(a => (
+              <span key={a} style={{ position: "absolute", left: -2, top: -2, width: 4, height: 16, borderRadius: 2, background: "#fde68a",
+                "--a": `${a}deg`, animation: "avSpark 0.9s ease-out forwards" }} />
+            ))}
           </div>
         )}
 
         <div style={{ position: "absolute", left: 0, right: 0, top: 18, textAlign: "center", pointerEvents: "none" }}>
           <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1.4, color: showCrash ? "#ff3b30" : "#a1a1aa" }}>{label}</div>
-          <div style={{ fontSize: 60, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: numColor, textShadow: "0 4px 22px #000", lineHeight: 1.05, marginTop: 2 }}>{big}</div>
+          <div style={{ fontSize: 60, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: showCrash ? "#ff3b30" : "#f5f5f5", textShadow: "0 4px 22px #000", lineHeight: 1.05, marginTop: 2 }}>{big}</div>
         </div>
       </div>
 
@@ -5372,7 +5488,7 @@ function CasinoHubInner({ supabase, me, reload, say, cfg }) {
 
   if (view === "roulette") return <Roulette {...common} />;
   if (view === "dragon") return <DragonTiger {...common} />;
-  if (view === "aviator") return <Aviator {...common} />;
+  if (view === "aviator") return <AviatorPro variant="aviator" {...common} />;
   if (view === "mines") return <ModeSwitch Manual={Mines} Auto={AutoMines} {...common} />;
   if (view === "vortex") return <Vortex {...common} />;
   if (view === "dice") return <Dice {...common} />;
@@ -5394,7 +5510,7 @@ function CasinoHubInner({ supabase, me, reload, say, cfg }) {
   if (view === "moto") return <MotoRace {...common} />;
   if (view === "minespro") return <ModeSwitch Manual={MinesPro} Auto={AutoMines} {...common} />;
   if (view === "chicken2") return <ChickenRoad2 {...common} />;
-  if (view === "aviator2") return <AviatorPro {...common} />;
+  if (view === "aviator2") return <AviatorPro variant="aviator2" {...common} />;
   if (view === "space" || view === "dcrash") return <CrashGame variant={view} supabase={supabase} me={me} reload={reload} say={say} cfg={gameCfg} onBack={() => setView("lobby")} />;
   if (view === "chicken") return <ChickenRoad supabase={supabase} me={me} reload={reload} say={say} cfg={gameCfg} onBack={() => setView("lobby")} />;
   if (view === "vault") return (
