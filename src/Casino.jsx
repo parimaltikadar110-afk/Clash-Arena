@@ -5110,18 +5110,18 @@ function AutoKeno({ supabase, me, reload, say, cfg, onBack }) {
   );
 }
 
-/* ---------- Aviator 2 (reference-style layout, own art, server crash engine) ---------- */
+/* ---------- Aviator 2 (flight view, server-synced clock, own art) ---------- */
 const AVX = {
-  wrap: { minHeight: "100vh", background: "#0b0b10", color: "#e5e7eb", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", paddingBottom: 96 },
-  bar: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", background: "#111117", borderBottom: "1px solid #1c1c26" },
-  hist: { display: "flex", gap: 6, overflowX: "auto", padding: "8px 10px", background: "#111117", borderBottom: "1px solid #1c1c26" },
-  chip: (m) => ({ flexShrink: 0, padding: "3px 8px", borderRadius: 6, fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: "#fff", background: m < 2 ? "#3b5bdb" : m < 10 ? "#7c3aed" : "#c026d3" }),
-  stage: { position: "relative", height: 290, overflow: "hidden", background: "#0a0a0e" },
-  panel: { background: "#111117", borderTop: "1px solid #1c1c26", padding: "10px 10px 12px" },
-  tab: (on) => ({ flex: 1, padding: "8px 0", border: "none", cursor: "pointer", fontWeight: 800, fontSize: 12, color: on ? "#fff" : "#8b8b95", background: on ? "#1f1f2a" : "transparent", borderRadius: 8 }),
-  small: (on) => ({ flex: 1, padding: "8px 0", borderRadius: 8, border: "1px solid #262633", background: on ? "#24243a" : "#16161f", color: "#e5e7eb", fontWeight: 800, fontSize: 12, cursor: "pointer" }),
-  step: { width: 36, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#16161f", color: "#e5e7eb", fontSize: 18, fontWeight: 800, cursor: "pointer" },
-  input: { flex: 1, minWidth: 0, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#0c0c12", color: "#f8fafc", fontWeight: 800, fontSize: 15, textAlign: "center", boxSizing: "border-box" },
+  wrap: { minHeight: "100vh", background: "#070709", color: "#e5e7eb", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", paddingBottom: 100 },
+  bar: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", background: "#0d0d12", borderBottom: "1px solid #1a1a22" },
+  hist: { display: "flex", gap: 6, overflowX: "auto", padding: "7px 10px", background: "#0d0d12", borderBottom: "1px solid #1a1a22" },
+  chip: (m) => ({ flexShrink: 0, padding: "3px 8px", borderRadius: 6, fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: "#fff", background: m < 2 ? "#2f4fb8" : m < 10 ? "#6d28d9" : "#a21caf" }),
+  stage: { position: "relative", height: 300, overflow: "hidden", background: "radial-gradient(90% 70% at 70% 100%,#1a0a0a 0%,#070709 60%)" },
+  panel: { background: "#0d0d12", borderTop: "1px solid #1a1a22", padding: "10px 10px 12px" },
+  tab: (on) => ({ flex: 1, padding: "8px 0", border: "none", cursor: "pointer", fontWeight: 800, fontSize: 12, color: on ? "#fff" : "#8b8b95", background: on ? "#1c1c26" : "transparent", borderRadius: 8 }),
+  small: (on) => ({ flex: 1, padding: "8px 0", borderRadius: 8, border: `1px solid ${on ? "#22c55e" : "#262633"}`, background: on ? "#0f2a1a" : "#14141c", color: "#e5e7eb", fontWeight: 800, fontSize: 12, cursor: "pointer" }),
+  step: { width: 36, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#14141c", color: "#e5e7eb", fontSize: 18, fontWeight: 800, cursor: "pointer" },
+  input: { flex: 1, minWidth: 0, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#0a0a0f", color: "#f8fafc", fontWeight: 800, fontSize: 15, textAlign: "center", boxSizing: "border-box" },
 };
 
 function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
@@ -5130,24 +5130,28 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   const [bal, setBal] = useState(start0);
   useEffect(() => { setBal(start0); }, [start0]);
 
-  const [mode, setMode] = useState("bet");       // bet | auto
+  const [mode, setMode] = useState("bet");
   const [bet, setBet] = useState(10);
   const [autoAt, setAutoAt] = useState(2);
-  const [round, setRound] = useState(null);      // { id, bet, startMs }
-  const [offset, setOffset] = useState(0);
+  const [round, setRound] = useState(null);        // { id, bet, startMs }
   const [now, setNow] = useState(() => Date.now());
-  const [end, setEnd] = useState(null);          // { kind, multiplier, payout, crash_point, elapsed }
+  const [end, setEnd] = useState(null);            // { kind, multiplier, crash_point, payout }
+  const [cooldownUntil, setCooldownUntil] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [hist, setHist] = useState([]);          // last 50 public crash points (server)
-  const [mine, setMine] = useState([]);          // my last 50 finished rounds (server)
-  const [tab, setTab] = useState("mine");        // mine | top
+  const [hist, setHist] = useState([]);
+  const [mine, setMine] = useState([]);
+  const [tab, setTab] = useState("mine");
   const [msg, setMsg] = useState("");
   const cashingRef = useRef(false);
+  const clockOffRef = useRef(0);                   // server clock minus device clock (ms)
+  const startRef = useRef(0);                      // server start time of the round (ms)
 
   const running = !!round && !end;
-  const elapsed = running ? Math.max(0, (now + offset - round.startMs) / 1000) : (end?.elapsed || 0);
+  // elapsed seconds on the SERVER clock, so the plane matches the server's crash decision
+  const elapsed = running ? Math.max(0, (now + clockOffRef.current - startRef.current) / 1000) : 0;
   const mult = running ? Math.floor(Math.exp(0.07 * elapsed) * 100) / 100 : (end?.multiplier || 1);
   const cashAmt = Math.round(bet * mult * 100) / 100;
+  const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
 
   const loadHist = useCallback(async () => {
     const [g, m] = await Promise.all([supabase.rpc("crash_history"), supabase.rpc("crash_my_history")]);
@@ -5156,24 +5160,34 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   }, [supabase]);
   useEffect(() => { loadHist(); }, [loadHist]);
 
+  // fast UI tick while flying / cooling down
   useEffect(() => {
-    if (!running) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 100);
+    if (!running && cooldownUntil <= Date.now()) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 50);
     return () => clearInterval(id);
-  }, [running]);
+  }, [running, cooldownUntil]);
 
+  // status poll every 200 ms; each reply re-syncs the clock to the server
   useEffect(() => {
     if (!running) return undefined;
     const id = setInterval(async () => {
+      const t0 = Date.now();
       const { data } = await supabase.rpc("casino_crash_status", { p_round: round.id });
-      if (data?.crashed) {
+      const t1 = Date.now();
+      if (!data) return;
+      if (typeof data.elapsed === "number" && !data.crashed) {
+        const serverNow = startRef.current + data.elapsed * 1000;
+        clockOffRef.current = serverNow - (t0 + t1) / 2;
+      }
+      if (data.crashed) {
         const cp = Number(data.crash_point);
-        setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0, elapsed: Number(data.elapsed) || elapsed });
+        setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0 });
+        setCooldownUntil(Date.now() + 4000);
         setMsg(`Flew away at ${cp.toFixed(2)}x`);
         loadHist();
         reload && reload();
       }
-    }, 500);
+    }, 200);
     return () => clearInterval(id);
   }, [running, round, supabase, reload, loadHist]);
 
@@ -5186,11 +5200,13 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
       if (error || !data?.success) throw new Error(error?.message || "Cash-out failed");
       if (data.crashed) {
         const cp = Number(data.crash_point);
-        setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0, elapsed });
+        setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0 });
+        setCooldownUntil(Date.now() + 4000);
         setMsg(`Too late. It flew away at ${cp.toFixed(2)}x`);
       } else {
         const m = Number(data.multiplier);
-        setEnd({ kind: "cashed", multiplier: m, payout: Number(data.payout), elapsed });
+        setEnd({ kind: "cashed", multiplier: m, crash_point: null, payout: Number(data.payout) });
+        setCooldownUntil(Date.now() + 4000);
         setBal(Number(data.new_balance) || 0);
         setMsg(`Cashed out at ${m.toFixed(2)}x · ${RM(Number(data.payout))}`);
       }
@@ -5206,14 +5222,17 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   }, [mult, running, mode, autoAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const launch = async () => {
-    if (busy || running) return;
+    if (busy || running || cooldown > 0) return;
     if (bet < MIN) return setMsg(`Minimum bet ${R(MIN)}`);
     if (bet > bal) return setMsg("Balance too low");
     setBusy(true); setMsg(""); setEnd(null);
+    const t0 = Date.now();
     try {
       const { data, error } = await supabase.rpc("casino_crash_start", { p_game: "aviator2", p_bet: bet });
+      const t1 = Date.now();
       if (error || !data?.success) throw new Error(error?.message || "Could not start");
-      setOffset(Number(data.server_ms) - Date.now());
+      startRef.current = Number(data.started_ms);
+      clockOffRef.current = Number(data.server_ms) - (t0 + t1) / 2;
       setNow(Date.now());
       setRound({ id: data.round_id, bet, startMs: Number(data.started_ms) });
       setBal(Number(data.new_balance) || 0);
@@ -5224,27 +5243,24 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
 
   const changeBet = (v) => { if (!running) setBet(Math.min(MAX, Math.max(MIN, Math.round(+v) || MIN))); };
 
-  // plane path while flying
-  const pts = [];
-  const steps = Math.max(2, Math.floor(elapsed * 10));
-  for (let i = 0; i <= steps; i++) {
-    const t = (elapsed * i) / steps;
-    pts.push([Math.min(92, 6 + 3.2 * t), Math.max(14, 92 - Math.min(78, 22 * (Math.exp(0.07 * t) - 1)))]);
-  }
-  const last = running ? pts[pts.length - 1] : [9, 80];
-  const tilt = running ? -Math.min(30, 6 + elapsed * 2) : -8;
+  // plane and trail geometry (stage units: 300 x 200)
+  const planeX = 236;
+  const planeY = Math.max(24, 118 - Math.min(92, (mult - 1) * 46));
+  const tiltDeg = -Math.min(16, (mult - 1) * 9);
   const crashed = end?.kind === "crashed";
   const cashed = end?.kind === "cashed";
-  const numColor = crashed ? "#ef4444" : cashed ? "#22c55e" : "#f5f5f5";
-  const topList = [...hist].sort((a, b) => Number(b.crash_point) - Number(a.crash_point)).slice(0, 50);
+  const flyingOut = crashed && !running;
+  const numColor = crashed ? "#ff3b30" : cashed ? "#34d399" : "#f5f5f5";
+  const trail = `M 0 178 Q ${planeX * 0.5} ${planeY + 60} ${planeX} ${planeY}`;
+  const stateText = running ? "FLYING" : crashed ? `FLEW AWAY! ${Number(end.crash_point).toFixed(2)}x` : cashed ? "CASHED OUT" : cooldown > 0 ? "WAITING FOR NEXT ROUND" : "PLACE YOUR BET";
 
   return (
     <div style={AVX.wrap}>
-      <style>{`@keyframes avRays{to{transform:rotate(360deg)}}@keyframes avBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}`}</style>
+      <style>{`@keyframes avDrift{from{background-position:0 0}to{background-position:-80px 0}}@keyframes avPulse{0%,100%{opacity:.5}50%{opacity:1}}`}</style>
 
       <div style={AVX.bar}>
         <button onClick={onBack} style={{ ...AVX.small(false), flex: "none", padding: "6px 12px" }}>‹ Lobby</button>
-        <div style={{ fontWeight: 900, letterSpacing: 1, color: "#ef4444" }}>AVIATOR 2</div>
+        <div style={{ fontWeight: 900, letterSpacing: 1, color: "#ff3b30" }}>AVIATOR 2</div>
         <div style={{ fontWeight: 800, color: "#fde68a", fontSize: 13 }}>{R(bal)}</div>
       </div>
 
@@ -5256,41 +5272,50 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
       </div>
 
       <div style={AVX.stage}>
-        <div style={{ position: "absolute", left: "50%", top: "50%", width: 1200, height: 1200, marginLeft: -600, marginTop: -600,
-          background: "repeating-conic-gradient(from 0deg,#15151d 0deg 4deg,#0a0a0e 4deg 9deg)", opacity: .9,
-          animation: "avRays 60s linear infinite", pointerEvents: "none" }} />
-        <div style={{ position: "absolute", inset: 0, background: "radial-gradient(60% 60% at 50% 50%,transparent 0%,#0a0a0ef0 85%)", pointerEvents: "none" }} />
+        {/* drifting grid gives the sense of speed while flying */}
+        <div style={{ position: "absolute", inset: 0, opacity: .35,
+          backgroundImage: "linear-gradient(90deg,#ffffff10 1px,transparent 1px),linear-gradient(#ffffff08 1px,transparent 1px)",
+          backgroundSize: "40px 40px", animation: running ? "avDrift 1.2s linear infinite" : "none" }} />
 
-        <div style={{ position: "absolute", left: 0, right: 0, top: 22, textAlign: "center", pointerEvents: "none" }}>
-          <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: 1.5, color: crashed ? "#ef4444" : "#a1a1aa" }}>
-            {crashed ? `FLEW AWAY!` : cashed ? "CASHED OUT" : running ? "FLYING" : "PLACE YOUR BET"}
-          </div>
-          <div style={{ fontSize: 54, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: numColor, textShadow: "0 4px 22px #000", lineHeight: 1.1, marginTop: 4 }}>
-            {mult.toFixed(2)}x
-          </div>
-          {round && <div style={{ fontSize: 11, color: "#71717a", marginTop: 4 }}>Round ID: {String(round.id).slice(0, 8)}</div>}
-        </div>
+        <svg viewBox="0 0 300 200" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+          <defs>
+            <linearGradient id="avTrail" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stopColor="#ff3b30" stopOpacity="0" />
+              <stop offset=".6" stopColor="#ff3b30" stopOpacity=".9" />
+              <stop offset="1" stopColor="#ffb020" stopOpacity="1" />
+            </linearGradient>
+            <filter id="avGlow"><feGaussianBlur stdDeviation="2.2" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+          </defs>
+          {(running || crashed) && (
+            <path d={trail} fill="none" stroke="url(#avTrail)" strokeWidth="4" strokeLinecap="round" filter="url(#avGlow)" opacity={crashed ? .35 : 1} />
+          )}
+        </svg>
 
-        {running && (
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
-            <polyline fill="none" stroke="#ef4444" strokeWidth="0.6" strokeLinecap="round" strokeLinejoin="round"
-              points={pts.map(p => p.join(",")).join(" ")} opacity=".85" />
-          </svg>
+        {/* the plane: flies to the right and up while flying, leaves the screen when it crashes */}
+        {(running || flyingOut) && (
+          <div style={{ position: "absolute", left: `${(planeX / 300) * 100}%`, top: `${(planeY / 200) * 100}%`,
+            transform: `translate(-50%,-50%) rotate(${tiltDeg}deg) translateX(${flyingOut ? "120vw" : "0"})`,
+            transition: flyingOut ? "transform .9s ease-in, opacity .9s" : "top .05s linear",
+            opacity: flyingOut ? 0 : 1, filter: "drop-shadow(0 6px 12px #000c)" }}>
+            <svg width="92" height="40" viewBox="0 0 92 40">
+              <path d="M6 22 L62 19 L80 6 L86 8 L74 21 L88 23 L74 25 L86 38 L80 40 L62 27 L6 24Z" fill="#f8fafc" />
+              <path d="M18 21 L60 20 L60 22 L18 23Z" fill="#ff3b30" />
+              <circle cx="10" cy="23" r="3" fill="#ff3b30" />
+            </svg>
+          </div>
         )}
 
-        <div style={{ position: "absolute", left: `${last[0]}%`, top: `${last[1]}%`, transform: `translate(-50%,-50%) rotate(${tilt}deg)`,
-          transition: running ? "left .1s linear, top .1s linear" : "none",
-          animation: running ? "none" : "avBob 2.6s ease-in-out infinite", opacity: crashed ? .2 : 1 }}>
-          <svg width="64" height="32" viewBox="0 0 64 32" style={{ filter: "drop-shadow(0 4px 8px #000c)" }}>
-            <path d="M6 17 L44 14 L58 6 L55 15 L60 17 L55 19 L58 28 L44 20 L6 17Z" fill="#e5e7eb" />
-            <path d="M22 16 L38 15 L38 17 L22 18Z" fill="#ef4444" />
-            <circle cx="14" cy="17" r="2.5" fill="#ef4444" />
-          </svg>
+        <div style={{ position: "absolute", left: 0, right: 0, top: 18, textAlign: "center", pointerEvents: "none" }}>
+          <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1.4, color: crashed ? "#ff3b30" : "#a1a1aa",
+            animation: cooldown > 0 ? "avPulse 1.2s infinite" : "none" }}>{stateText}</div>
+          <div style={{ fontSize: 60, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: numColor, textShadow: "0 4px 22px #000", lineHeight: 1.05, marginTop: 2 }}>
+            {cooldown > 0 && !running ? cooldown : `${mult.toFixed(2)}x`}
+          </div>
         </div>
       </div>
 
       <div style={AVX.panel}>
-        <div style={{ display: "flex", gap: 6, background: "#0c0c12", borderRadius: 10, padding: 3, marginBottom: 10 }}>
+        <div style={{ display: "flex", gap: 6, background: "#08080c", borderRadius: 10, padding: 3, marginBottom: 10 }}>
           <button onClick={() => setMode("bet")} style={AVX.tab(mode === "bet")}>Bet</button>
           <button onClick={() => setMode("auto")} style={AVX.tab(mode === "auto")}>Auto</button>
         </div>
@@ -5301,7 +5326,7 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
           <button disabled={running} onClick={() => changeBet(bet + 10)} style={AVX.step}>+</button>
         </div>
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-          {[10, 100, 500, 1000].map(v => <button key={v} disabled={running} onClick={() => changeBet(v)} style={AVX.small(bet === v)}>{v.toLocaleString("en-IN")}</button>)}
+          {[10, 25, 100, 500].map(v => <button key={v} disabled={running} onClick={() => changeBet(v)} style={AVX.small(bet === v)}>{v.toLocaleString("en-IN")}</button>)}
         </div>
 
         {mode === "auto" && (
@@ -5311,43 +5336,43 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
         )}
 
         {!running ? (
-          <button disabled={busy} onClick={launch}
-            style={{ width: "100%", height: 54, borderRadius: 10, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#fff", fontWeight: 900, fontSize: 18, background: "#22c55e", opacity: busy ? .6 : 1, boxShadow: "0 6px 18px #16a34a55" }}>
-            BET {R(bet)}
+          <button disabled={busy || cooldown > 0} onClick={launch}
+            style={{ width: "100%", height: 56, borderRadius: 10, border: "none", cursor: busy || cooldown > 0 ? "not-allowed" : "pointer", color: "#04130a", fontWeight: 900, fontSize: 18, background: cooldown > 0 ? "#26303a" : "#22c55e", opacity: busy ? .6 : 1, boxShadow: cooldown > 0 ? "none" : "0 6px 18px #16a34a55" }}>
+            {cooldown > 0 ? `NEXT ROUND IN ${cooldown}s` : `BET ${R(bet)}`}
           </button>
         ) : (
           <button disabled={busy} onClick={cash}
-            style={{ width: "100%", height: 54, borderRadius: 10, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#1c1202", fontWeight: 900, fontSize: 18, background: "#f59e0b", opacity: busy ? .6 : 1 }}>
+            style={{ width: "100%", height: 56, borderRadius: 10, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#1c1202", fontWeight: 900, fontSize: 18, background: "linear-gradient(90deg,#fde68a,#f59e0b)", opacity: busy ? .6 : 1, boxShadow: "0 6px 18px #f59e0b55" }}>
             CASH OUT {RM(cashAmt)}
           </button>
         )}
         <div style={{ textAlign: "center", minHeight: 18, marginTop: 8, fontSize: 12, fontWeight: 700, color: "#fde68a" }}>{msg}</div>
       </div>
 
-      <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, background: "#111117", borderTop: "1px solid #1c1c26", zIndex: 30 }}>
-        <div style={{ display: "flex", gap: 6, padding: "6px 10px 10px" }}>
+      <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, background: "#0d0d12", borderTop: "1px solid #1a1a22", zIndex: 30 }}>
+        <div style={{ display: "flex", gap: 6, padding: "6px 10px 8px" }}>
           <button onClick={() => setTab("mine")} style={AVX.tab(tab === "mine")}>My Bets</button>
           <button onClick={() => setTab("top")} style={AVX.tab(tab === "top")}>Top 50</button>
         </div>
-        <div style={{ maxHeight: 170, overflowY: "auto", padding: "0 10px 10px" }}>
+        <div style={{ maxHeight: 150, overflowY: "auto", padding: "0 10px 10px" }}>
           {tab === "mine" && (mine.length === 0
             ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>Your last 50 rounds appear here.</div>
             : mine.map((r, i) => {
                 const won = r.status === "cashed";
                 const net = won ? Number(r.payout) - Number(r.bet) : -Number(r.bet);
                 return (
-                  <div key={r.id || i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1c1c26" : "none", fontVariantNumeric: "tabular-nums" }}>
+                  <div key={r.id || i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1a1a22" : "none", fontVariantNumeric: "tabular-nums" }}>
                     <span>{RM(Number(r.bet))}</span>
                     <span style={{ color: "#a1a1aa" }}>{Number(r.crash_point).toFixed(2)}x</span>
-                    <span style={{ textAlign: "right", fontWeight: 800, color: net >= 0 ? "#22c55e" : "#ef4444" }}>{net >= 0 ? `+${RM(net)}` : `-${RM(-net)}`}</span>
+                    <span style={{ textAlign: "right", fontWeight: 800, color: net >= 0 ? "#34d399" : "#ff3b30" }}>{net >= 0 ? `+${RM(net)}` : `-${RM(-net)}`}</span>
                   </div>
                 );
               }))}
-          {tab === "top" && (topList.length === 0
+          {tab === "top" && (hist.length === 0
             ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>No rounds yet.</div>
-            : topList.map((h, i) => (
-                <div key={h.id} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1c1c26" : "none" }}>
-                  <span style={{ color: "#a1a1aa" }}>#{h.id}</span>
+            : [...hist].sort((x, y) => Number(y.crash_point) - Number(x.crash_point)).map((h, i) => (
+                <div key={h.id} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1a1a22" : "none" }}>
+                  <span style={{ color: "#a1a1aa" }}>Round #{h.id}</span>
                   <span style={{ textAlign: "right", fontWeight: 800, color: Number(h.crash_point) >= 10 ? "#e879f9" : Number(h.crash_point) >= 2 ? "#a78bfa" : "#60a5fa" }}>{Number(h.crash_point).toFixed(2)}x</span>
                 </div>
               )))}
