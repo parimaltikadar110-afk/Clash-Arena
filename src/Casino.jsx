@@ -296,34 +296,40 @@ const RS = (() => {
       const t = ac.currentTime;
       const src = noiseSrc(ac);
       const bp = ac.createBiquadFilter();
-      bp.type = "bandpass"; bp.Q.value = 1.1;
-      bp.frequency.setValueAtTime(700, t);
-      bp.frequency.exponentialRampToValueAtTime(180, t + durSec);
+      bp.type = "bandpass"; bp.Q.value = 0.9;
+      bp.frequency.setValueAtTime(2600, t);
+      bp.frequency.exponentialRampToValueAtTime(1500, t + durSec);
       const g = ac.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.16, t + 0.3);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.3);
       g.gain.exponentialRampToValueAtTime(0.0005, t + durSec);
       src.connect(bp).connect(g).connect(ac.destination);
       src.start(t); src.stop(t + durSec + 0.05);
-      burst(ac, t + 0.02, "highpass", 2200, 0.7, 0.35, 0.18);   // launch whoosh
+      burst(ac, t + 0.02, "highpass", 4200, 0.7, 0.3, 0.28);   // launch whoosh
     },
     // one bounce of the ball
     tick(vol) {
       const ac = getAC(); if (!ac || !soundOn()) return;
-      burst(ac, ac.currentTime, "bandpass", 3800 + Math.random() * 900, 4, 0.035, Math.min(0.5, vol));
+      burst(ac, ac.currentTime, "bandpass", 4500 + Math.random() * 700, 3.5, 0.03, Math.min(0.6, vol * 1.3));
     },
     // ball settles in a pocket: low thud + small clack
     land() {
       const ac = getAC(); if (!ac || !soundOn()) return;
       const t = ac.currentTime;
-      tone(ac, t, 140, 0.28, 0.35, "sine", 55);
-      burst(ac, t, "bandpass", 1800, 2.5, 0.08, 0.45);
+      tone(ac, t, 110, 0.42, 0.42, "sine", 48);
+      burst(ac, t, "bandpass", 1200, 1.3, 0.45, 0.5);
     },
     win() {
       const ac = getAC(); if (!ac || !soundOn()) return;
       const t = ac.currentTime;
       [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(ac, t + i * 0.09, f, 0.5, 0.22, "triangle"));
       tone(ac, t + 0.36, 1567.98, 0.7, 0.12, "sine");
+      try {
+        const u = new SpeechSynthesisUtterance("You win");
+        u.lang = "en-US"; u.rate = 1.05; u.pitch = 1.15; u.volume = 1;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      } catch {}
     },
     lose() {
       const ac = getAC(); if (!ac || !soundOn()) return;
@@ -723,7 +729,7 @@ function Roulette({ supabase, me, reload, say, cfg, onBack }) {
       setStack([]);
       setBal(data.new_balance);
       setLast({ n: data.number, net, stake: sum, payout: data.won_amount });
-      if (net > 0) { flash(`WON ${R(data.won_amount)}`); RS.win(); speakWin(data.won_amount); }
+      if (net > 0) { flash(`WON ${R(data.won_amount)}`); RS.win(); }
       if (net > 0) setBurst(b => b + 1);
       if (net < 0) RS.lose();
       setPhase("result");
