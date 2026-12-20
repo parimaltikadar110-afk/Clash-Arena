@@ -5110,13 +5110,18 @@ function AutoKeno({ supabase, me, reload, say, cfg, onBack }) {
   );
 }
 
-/* ---------- Aviator 2 (own professional layout, same server crash engine) ---------- */
-const AV = {
-  page: { minHeight: "100vh", padding: "12px 12px 40px", boxSizing: "border-box", color: "#e5e7eb", background: "linear-gradient(180deg,#0b1a2e,#060d18)", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif" },
-  stage: { position: "relative", height: 300, borderRadius: 18, overflow: "hidden", border: "1px solid #1e3050", background: "radial-gradient(120% 90% at 50% 100%,#1d4ed822,transparent 60%),linear-gradient(180deg,#0a1628,#070e1b)", boxShadow: "inset 0 0 40px #000a" },
-  grid: { position: "absolute", inset: 0, backgroundImage: "linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px)", backgroundSize: "40px 40px" },
-  tabs: (on) => ({ flex: 1, padding: "9px 0", border: "none", cursor: "pointer", fontWeight: 800, fontSize: 12, letterSpacing: .5, color: on ? "#0b1220" : "#94a3b8", background: on ? "linear-gradient(90deg,#38bdf8,#818cf8)" : "transparent", borderRadius: 9 }),
-  chip: (on) => ({ flex: 1, padding: "8px 0", borderRadius: 9, border: `1px solid ${on ? "#38bdf8" : "#1e3050"}`, background: on ? "#0c2a44" : "#0b1628", color: "#e2e8f0", fontWeight: 800, fontSize: 12, cursor: "pointer" }),
+/* ---------- Aviator 2 (reference-style layout, own art, server crash engine) ---------- */
+const AVX = {
+  wrap: { minHeight: "100vh", background: "#0b0b10", color: "#e5e7eb", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", paddingBottom: 96 },
+  bar: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", background: "#111117", borderBottom: "1px solid #1c1c26" },
+  hist: { display: "flex", gap: 6, overflowX: "auto", padding: "8px 10px", background: "#111117", borderBottom: "1px solid #1c1c26" },
+  chip: (m) => ({ flexShrink: 0, padding: "3px 8px", borderRadius: 6, fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: "#fff", background: m < 2 ? "#3b5bdb" : m < 10 ? "#7c3aed" : "#c026d3" }),
+  stage: { position: "relative", height: 290, overflow: "hidden", background: "#0a0a0e" },
+  panel: { background: "#111117", borderTop: "1px solid #1c1c26", padding: "10px 10px 12px" },
+  tab: (on) => ({ flex: 1, padding: "8px 0", border: "none", cursor: "pointer", fontWeight: 800, fontSize: 12, color: on ? "#fff" : "#8b8b95", background: on ? "#1f1f2a" : "transparent", borderRadius: 8 }),
+  small: (on) => ({ flex: 1, padding: "8px 0", borderRadius: 8, border: "1px solid #262633", background: on ? "#24243a" : "#16161f", color: "#e5e7eb", fontWeight: 800, fontSize: 12, cursor: "pointer" }),
+  step: { width: 36, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#16161f", color: "#e5e7eb", fontSize: 18, fontWeight: 800, cursor: "pointer" },
+  input: { flex: 1, minWidth: 0, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#0c0c12", color: "#f8fafc", fontWeight: 800, fontSize: 15, textAlign: "center", boxSizing: "border-box" },
 };
 
 function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
@@ -5125,16 +5130,17 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   const [bal, setBal] = useState(start0);
   useEffect(() => { setBal(start0); }, [start0]);
 
-  const [mode, setMode] = useState("manual");
+  const [mode, setMode] = useState("bet");       // bet | auto
   const [bet, setBet] = useState(10);
   const [autoAt, setAutoAt] = useState(2);
-  const [round, setRound] = useState(null);     // { id, bet, startMs }
+  const [round, setRound] = useState(null);      // { id, bet, startMs }
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const [end, setEnd] = useState(null);         // { kind, multiplier, payout, crash_point, elapsed }
+  const [end, setEnd] = useState(null);          // { kind, multiplier, payout, crash_point, elapsed }
   const [busy, setBusy] = useState(false);
-  const [hist, setHist] = useState([]);         // recent crash points
-  const [mine, setMine] = useState([]);         // my recent rounds
+  const [hist, setHist] = useState([]);          // last 50 public crash points (server)
+  const [mine, setMine] = useState([]);          // my last 50 finished rounds (server)
+  const [tab, setTab] = useState("mine");        // mine | top
   const [msg, setMsg] = useState("");
   const cashingRef = useRef(false);
 
@@ -5142,6 +5148,13 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
   const elapsed = running ? Math.max(0, (now + offset - round.startMs) / 1000) : (end?.elapsed || 0);
   const mult = running ? Math.floor(Math.exp(0.07 * elapsed) * 100) / 100 : (end?.multiplier || 1);
   const cashAmt = Math.round(bet * mult * 100) / 100;
+
+  const loadHist = useCallback(async () => {
+    const [g, m] = await Promise.all([supabase.rpc("crash_history"), supabase.rpc("crash_my_history")]);
+    if (!g.error && Array.isArray(g.data)) setHist(g.data);
+    if (!m.error && Array.isArray(m.data)) setMine(m.data);
+  }, [supabase]);
+  useEffect(() => { loadHist(); }, [loadHist]);
 
   useEffect(() => {
     if (!running) return undefined;
@@ -5156,14 +5169,13 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
       if (data?.crashed) {
         const cp = Number(data.crash_point);
         setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0, elapsed: Number(data.elapsed) || elapsed });
-        setHist(h => [cp, ...h].slice(0, 12));
-        setMine(m => [{ bet: round.bet, mult: cp, won: false, payout: 0 }, ...m].slice(0, 20));
         setMsg(`Flew away at ${cp.toFixed(2)}x`);
+        loadHist();
         reload && reload();
       }
     }, 500);
     return () => clearInterval(id);
-  }, [running, round, supabase, reload]);
+  }, [running, round, supabase, reload, loadHist]);
 
   const cash = async () => {
     if (!running || cashingRef.current) return;
@@ -5175,22 +5187,20 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
       if (data.crashed) {
         const cp = Number(data.crash_point);
         setEnd({ kind: "crashed", multiplier: cp, crash_point: cp, payout: 0, elapsed });
-        setHist(h => [cp, ...h].slice(0, 12));
-        setMine(m => [{ bet: round.bet, mult: cp, won: false, payout: 0 }, ...m].slice(0, 20));
         setMsg(`Too late. It flew away at ${cp.toFixed(2)}x`);
       } else {
         const m = Number(data.multiplier);
         setEnd({ kind: "cashed", multiplier: m, payout: Number(data.payout), elapsed });
         setBal(Number(data.new_balance) || 0);
-        setMine(l => [{ bet: round.bet, mult: m, won: true, payout: Number(data.payout) }, ...l].slice(0, 20));
         setMsg(`Cashed out at ${m.toFixed(2)}x · ${RM(Number(data.payout))}`);
       }
+      loadHist();
       reload && reload();
     } catch (e) { say ? say(e.message, 1) : setMsg(e.message); }
     finally { setBusy(false); cashingRef.current = false; }
   };
 
-  // auto cash-out at the chosen multiplier (still validated by the server)
+  // auto cash-out at the chosen multiplier (the server still validates it)
   useEffect(() => {
     if (running && mode === "auto" && mult >= autoAt && !cashingRef.current) cash();
   }, [mult, running, mode, autoAt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -5207,7 +5217,6 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
       setNow(Date.now());
       setRound({ id: data.round_id, bet, startMs: Number(data.started_ms) });
       setBal(Number(data.new_balance) || 0);
-      setMsg("");
       reload && reload();
     } catch (e) { say ? say(e.message, 1) : setMsg(e.message); }
     finally { setBusy(false); }
@@ -5215,111 +5224,134 @@ function AviatorPro({ supabase, me, reload, say, cfg, onBack }) {
 
   const changeBet = (v) => { if (!running) setBet(Math.min(MAX, Math.max(MIN, Math.round(+v) || MIN))); };
 
-  // trail and plane position
+  // plane path while flying
   const pts = [];
   const steps = Math.max(2, Math.floor(elapsed * 10));
   for (let i = 0; i <= steps; i++) {
     const t = (elapsed * i) / steps;
-    const m = Math.exp(0.07 * t);
-    pts.push([Math.min(290, 12 + 22 * t), Math.max(12, 190 - Math.min(170, 90 * (m - 1)))]);
+    pts.push([Math.min(92, 6 + 3.2 * t), Math.max(14, 92 - Math.min(78, 22 * (Math.exp(0.07 * t) - 1)))]);
   }
-  const last = pts[pts.length - 1] || [12, 190];
-  const tilt = Math.min(22, elapsed * 2.2);
-  const state = running ? "flying" : end ? (end.kind === "crashed" ? "crashed" : "cashed") : "idle";
-  const stateColor = state === "crashed" ? "#f87171" : state === "cashed" ? "#4ade80" : "#e5e7eb";
+  const last = running ? pts[pts.length - 1] : [9, 80];
+  const tilt = running ? -Math.min(30, 6 + elapsed * 2) : -8;
+  const crashed = end?.kind === "crashed";
+  const cashed = end?.kind === "cashed";
+  const numColor = crashed ? "#ef4444" : cashed ? "#22c55e" : "#f5f5f5";
+  const topList = [...hist].sort((a, b) => Number(b.crash_point) - Number(a.crash_point)).slice(0, 50);
 
-  const panel = { background: "linear-gradient(180deg,#0e1a2e,#0a1424)", border: "1px solid #1e3050", borderRadius: 16, padding: 12, marginTop: 12 };
   return (
-    <div style={AV.page}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-        <button onClick={onBack} style={{ ...AV.chip(false), flex: "none", padding: "8px 14px" }}>« Lobby</button>
-        <div style={{ fontWeight: 900, letterSpacing: 1.2, color: "#7dd3fc" }}>AVIATOR 2</div>
+    <div style={AVX.wrap}>
+      <style>{`@keyframes avRays{to{transform:rotate(360deg)}}@keyframes avBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}`}</style>
+
+      <div style={AVX.bar}>
+        <button onClick={onBack} style={{ ...AVX.small(false), flex: "none", padding: "6px 12px" }}>‹ Lobby</button>
+        <div style={{ fontWeight: 900, letterSpacing: 1, color: "#ef4444" }}>AVIATOR 2</div>
         <div style={{ fontWeight: 800, color: "#fde68a", fontSize: 13 }}>{R(bal)}</div>
       </div>
 
-      <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 10, paddingBottom: 2 }}>
-        {hist.length === 0 && <span style={{ fontSize: 11, opacity: .6 }}>Crash history appears here</span>}
-        {hist.map((h, i) => (
-          <span key={i} style={{ flexShrink: 0, padding: "4px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, background: h >= 2 ? "#14532d" : "#1e293b", color: h >= 2 ? "#86efac" : "#cbd5e1" }}>{h.toFixed(2)}x</span>
+      <div style={AVX.hist}>
+        {hist.length === 0 && <span style={{ fontSize: 12, opacity: .6 }}>No rounds yet</span>}
+        {hist.map((h) => (
+          <span key={h.id} style={AVX.chip(Number(h.crash_point))}>{Number(h.crash_point).toFixed(2)}x</span>
         ))}
       </div>
 
-      <div style={AV.stage}>
-        <div style={AV.grid} />
-        <svg viewBox="0 0 300 200" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-          <polyline fill="none" stroke={state === "crashed" ? "#f87171" : "#38bdf8"} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-            points={pts.map(p => p.join(",")).join(" ")} opacity=".9" />
-        </svg>
-        {state !== "idle" && (
-          <div style={{ position: "absolute", left: `${(last[0] / 300) * 100}%`, top: `${(last[1] / 200) * 100}%`, transform: `translate(-50%,-50%) rotate(${-tilt}deg)`, transition: "left .1s linear, top .1s linear" }}>
-            <svg width="56" height="28" viewBox="0 0 56 28" style={{ opacity: state === "crashed" ? .25 : 1, filter: "drop-shadow(0 4px 8px #000a)" }}>
-              <path d="M4 15 L40 12 L52 5 L50 13 L54 15 L50 17 L52 25 L40 18 L4 15Z" fill="#e2e8f0" stroke="#38bdf8" strokeWidth="1" />
-            </svg>
+      <div style={AVX.stage}>
+        <div style={{ position: "absolute", left: "50%", top: "50%", width: 1200, height: 1200, marginLeft: -600, marginTop: -600,
+          background: "repeating-conic-gradient(from 0deg,#15151d 0deg 4deg,#0a0a0e 4deg 9deg)", opacity: .9,
+          animation: "avRays 60s linear infinite", pointerEvents: "none" }} />
+        <div style={{ position: "absolute", inset: 0, background: "radial-gradient(60% 60% at 50% 50%,transparent 0%,#0a0a0ef0 85%)", pointerEvents: "none" }} />
+
+        <div style={{ position: "absolute", left: 0, right: 0, top: 22, textAlign: "center", pointerEvents: "none" }}>
+          <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: 1.5, color: crashed ? "#ef4444" : "#a1a1aa" }}>
+            {crashed ? `FLEW AWAY!` : cashed ? "CASHED OUT" : running ? "FLYING" : "PLACE YOUR BET"}
           </div>
+          <div style={{ fontSize: 54, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: numColor, textShadow: "0 4px 22px #000", lineHeight: 1.1, marginTop: 4 }}>
+            {mult.toFixed(2)}x
+          </div>
+          {round && <div style={{ fontSize: 11, color: "#71717a", marginTop: 4 }}>Round ID: {String(round.id).slice(0, 8)}</div>}
+        </div>
+
+        {running && (
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+            <polyline fill="none" stroke="#ef4444" strokeWidth="0.6" strokeLinecap="round" strokeLinejoin="round"
+              points={pts.map(p => p.join(",")).join(" ")} opacity=".85" />
+          </svg>
         )}
-        <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 58, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: stateColor, textShadow: "0 4px 20px #000" }}>{mult.toFixed(2)}x</div>
-            <div style={{ fontSize: 12, letterSpacing: 2, marginTop: 4, color: state === "crashed" ? "#fca5a5" : "#94a3b8", fontWeight: 800 }}>
-              {state === "flying" ? "FLYING" : state === "crashed" ? `FLEW AWAY AT ${Number(end.crash_point).toFixed(2)}x` : state === "cashed" ? "CASHED OUT" : "PLACE YOUR BET"}
-            </div>
-          </div>
+
+        <div style={{ position: "absolute", left: `${last[0]}%`, top: `${last[1]}%`, transform: `translate(-50%,-50%) rotate(${tilt}deg)`,
+          transition: running ? "left .1s linear, top .1s linear" : "none",
+          animation: running ? "none" : "avBob 2.6s ease-in-out infinite", opacity: crashed ? .2 : 1 }}>
+          <svg width="64" height="32" viewBox="0 0 64 32" style={{ filter: "drop-shadow(0 4px 8px #000c)" }}>
+            <path d="M6 17 L44 14 L58 6 L55 15 L60 17 L55 19 L58 28 L44 20 L6 17Z" fill="#e5e7eb" />
+            <path d="M22 16 L38 15 L38 17 L22 18Z" fill="#ef4444" />
+            <circle cx="14" cy="17" r="2.5" fill="#ef4444" />
+          </svg>
         </div>
       </div>
 
-      <div style={panel}>
-        <div style={{ display: "flex", gap: 6, background: "#0a1424", borderRadius: 11, padding: 4, marginBottom: 12 }}>
-          <button onClick={() => setMode("manual")} style={AV.tabs(mode === "manual")}>Manual</button>
-          <button onClick={() => setMode("auto")} style={AV.tabs(mode === "auto")}>Auto cash-out</button>
+      <div style={AVX.panel}>
+        <div style={{ display: "flex", gap: 6, background: "#0c0c12", borderRadius: 10, padding: 3, marginBottom: 10 }}>
+          <button onClick={() => setMode("bet")} style={AVX.tab(mode === "bet")}>Bet</button>
+          <button onClick={() => setMode("auto")} style={AVX.tab(mode === "auto")}>Auto</button>
         </div>
 
-        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}>
-          <button disabled={running} onClick={() => changeBet(bet - 10)} style={{ ...AV.chip(false), flex: "none", width: 42 }}>−</button>
-          <input type="number" value={bet} disabled={running} onChange={e => setBet(+e.target.value || 0)} onBlur={e => changeBet(e.target.value)}
-            style={{ flex: 1, minWidth: 0, padding: "11px 10px", borderRadius: 10, border: "1px solid #1e3050", background: "#060d18", color: "#f8fafc", fontWeight: 800, fontSize: 16, textAlign: "center", boxSizing: "border-box" }} />
-          <button disabled={running} onClick={() => changeBet(bet + 10)} style={{ ...AV.chip(false), flex: "none", width: 42 }}>+</button>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
+          <button disabled={running} onClick={() => changeBet(bet - 10)} style={AVX.step}>−</button>
+          <input type="number" value={bet} disabled={running} onChange={e => setBet(+e.target.value || 0)} onBlur={e => changeBet(e.target.value)} style={AVX.input} />
+          <button disabled={running} onClick={() => changeBet(bet + 10)} style={AVX.step}>+</button>
         </div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-          {[10, 50, 100, 500].map(v => <button key={v} disabled={running} onClick={() => changeBet(v)} style={AV.chip(bet === v)}>{v}</button>)}
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+          {[10, 100, 500, 1000].map(v => <button key={v} disabled={running} onClick={() => changeBet(v)} style={AVX.small(bet === v)}>{v.toLocaleString("en-IN")}</button>)}
         </div>
 
         {mode === "auto" && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 11, opacity: .7, marginBottom: 6 }}>Cash out automatically at</div>
-            <div style={{ display: "flex", gap: 6 }}>
-              {[1.5, 2, 3, 5].map(v => <button key={v} disabled={running} onClick={() => setAutoAt(v)} style={AV.chip(autoAt === v)}>{v}x</button>)}
-            </div>
+          <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+            {[1.5, 2, 5, 10].map(v => <button key={v} disabled={running} onClick={() => setAutoAt(v)} style={AVX.small(autoAt === v)}>Cash at {v}x</button>)}
           </div>
         )}
 
         {!running ? (
           <button disabled={busy} onClick={launch}
-            style={{ width: "100%", padding: "16px 0", borderRadius: 12, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#052e16", fontWeight: 900, fontSize: 16, letterSpacing: .5, background: "linear-gradient(90deg,#4ade80,#22c55e)", opacity: busy ? .6 : 1 }}>
+            style={{ width: "100%", height: 54, borderRadius: 10, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#fff", fontWeight: 900, fontSize: 18, background: "#22c55e", opacity: busy ? .6 : 1, boxShadow: "0 6px 18px #16a34a55" }}>
             BET {R(bet)}
           </button>
         ) : (
           <button disabled={busy} onClick={cash}
-            style={{ width: "100%", padding: "16px 0", borderRadius: 12, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#1c1202", fontWeight: 900, fontSize: 16, letterSpacing: .5, background: "linear-gradient(90deg,#fde68a,#f59e0b)", opacity: busy ? .6 : 1 }}>
+            style={{ width: "100%", height: 54, borderRadius: 10, border: "none", cursor: busy ? "not-allowed" : "pointer", color: "#1c1202", fontWeight: 900, fontSize: 18, background: "#f59e0b", opacity: busy ? .6 : 1 }}>
             CASH OUT {RM(cashAmt)}
           </button>
         )}
         <div style={{ textAlign: "center", minHeight: 18, marginTop: 8, fontSize: 12, fontWeight: 700, color: "#fde68a" }}>{msg}</div>
       </div>
 
-      <div style={panel}>
-        <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1, color: "#94a3b8", marginBottom: 8 }}>MY BETS</div>
-        {mine.length === 0 && <div style={{ fontSize: 12, color: "#64748b" }}>Your rounds from this visit appear here.</div>}
-        {mine.map((r, i) => (
-          <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", fontSize: 12, padding: "7px 0", borderTop: i ? "1px solid #1e3050" : "none", fontVariantNumeric: "tabular-nums" }}>
-            <span>{RM(r.bet)}</span>
-            <span style={{ color: "#cbd5e1" }}>{r.mult.toFixed(2)}x</span>
-            <span style={{ textAlign: "right", fontWeight: 800, color: r.won ? "#4ade80" : "#f87171" }}>{r.won ? `+${RM(r.payout - r.bet)}` : `-${RM(r.bet)}`}</span>
-          </div>
-        ))}
-      </div>
-
-      <div style={{ fontSize: 11, color: "#64748b", textAlign: "center", lineHeight: 1.5, marginTop: 14 }}>
-        The multiplier rises until the plane flies away. The crash point is set when you bet and stays hidden until the round ends. Return is about 96%. Virtual points only.
+      <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, background: "#111117", borderTop: "1px solid #1c1c26", zIndex: 30 }}>
+        <div style={{ display: "flex", gap: 6, padding: "6px 10px 10px" }}>
+          <button onClick={() => setTab("mine")} style={AVX.tab(tab === "mine")}>My Bets</button>
+          <button onClick={() => setTab("top")} style={AVX.tab(tab === "top")}>Top 50</button>
+        </div>
+        <div style={{ maxHeight: 170, overflowY: "auto", padding: "0 10px 10px" }}>
+          {tab === "mine" && (mine.length === 0
+            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>Your last 50 rounds appear here.</div>
+            : mine.map((r, i) => {
+                const won = r.status === "cashed";
+                const net = won ? Number(r.payout) - Number(r.bet) : -Number(r.bet);
+                return (
+                  <div key={r.id || i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1c1c26" : "none", fontVariantNumeric: "tabular-nums" }}>
+                    <span>{RM(Number(r.bet))}</span>
+                    <span style={{ color: "#a1a1aa" }}>{Number(r.crash_point).toFixed(2)}x</span>
+                    <span style={{ textAlign: "right", fontWeight: 800, color: net >= 0 ? "#22c55e" : "#ef4444" }}>{net >= 0 ? `+${RM(net)}` : `-${RM(-net)}`}</span>
+                  </div>
+                );
+              }))}
+          {tab === "top" && (topList.length === 0
+            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>No rounds yet.</div>
+            : topList.map((h, i) => (
+                <div key={h.id} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1c1c26" : "none" }}>
+                  <span style={{ color: "#a1a1aa" }}>#{h.id}</span>
+                  <span style={{ textAlign: "right", fontWeight: 800, color: Number(h.crash_point) >= 10 ? "#e879f9" : Number(h.crash_point) >= 2 ? "#a78bfa" : "#60a5fa" }}>{Number(h.crash_point).toFixed(2)}x</span>
+                </div>
+              )))}
+        </div>
       </div>
     </div>
   );
