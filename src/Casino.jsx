@@ -253,6 +253,87 @@ const easeOutBounce = t => {
   t -= 2.625 / d1; return n1 * t * t + 0.984375;
 };
 
+/* ---------- Roulette sound: synthesised with Web Audio (no sample files) ---------- */
+const RS = (() => {
+  let buf = null;
+  const noiseSrc = (ac) => {
+    if (!buf || buf.sampleRate !== ac.sampleRate) {
+      const len = Math.floor(ac.sampleRate * 1.6);
+      buf = ac.createBuffer(1, len, ac.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const s = ac.createBufferSource();
+    s.buffer = buf;
+    return s;
+  };
+  const burst = (ac, when, type, freq, q, dur, vol) => {
+    const src = noiseSrc(ac);
+    const f = ac.createBiquadFilter();
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(vol, when);
+    g.gain.exponentialRampToValueAtTime(0.0005, when + dur);
+    src.connect(f).connect(g).connect(ac.destination);
+    src.start(when); src.stop(when + dur + 0.02);
+  };
+  const tone = (ac, when, freq, dur, vol, type = "sine", endFreq = null) => {
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, when);
+    if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, when + dur);
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    o.connect(g).connect(ac.destination);
+    o.start(when); o.stop(when + dur + 0.02);
+  };
+  return {
+    // wheel rumble that fades out while it slows, plus the ball launch whoosh
+    start(durSec) {
+      const ac = getAC(); if (!ac || !soundOn()) return;
+      const t = ac.currentTime;
+      const src = noiseSrc(ac);
+      const bp = ac.createBiquadFilter();
+      bp.type = "bandpass"; bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(700, t);
+      bp.frequency.exponentialRampToValueAtTime(180, t + durSec);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.16, t + 0.3);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + durSec);
+      src.connect(bp).connect(g).connect(ac.destination);
+      src.start(t); src.stop(t + durSec + 0.05);
+      burst(ac, t + 0.02, "highpass", 2200, 0.7, 0.35, 0.18);   // launch whoosh
+    },
+    // one bounce of the ball
+    tick(vol) {
+      const ac = getAC(); if (!ac || !soundOn()) return;
+      burst(ac, ac.currentTime, "bandpass", 3800 + Math.random() * 900, 4, 0.035, Math.min(0.5, vol));
+    },
+    // ball settles in a pocket: low thud + small clack
+    land() {
+      const ac = getAC(); if (!ac || !soundOn()) return;
+      const t = ac.currentTime;
+      tone(ac, t, 140, 0.28, 0.35, "sine", 55);
+      burst(ac, t, "bandpass", 1800, 2.5, 0.08, 0.45);
+    },
+    win() {
+      const ac = getAC(); if (!ac || !soundOn()) return;
+      const t = ac.currentTime;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(ac, t + i * 0.09, f, 0.5, 0.22, "triangle"));
+      tone(ac, t + 0.36, 1567.98, 0.7, 0.12, "sine");
+    },
+    lose() {
+      const ac = getAC(); if (!ac || !soundOn()) return;
+      const t = ac.currentTime;
+      tone(ac, t, 330, 0.35, 0.18, "sawtooth", 165);
+      tone(ac, t + 0.22, 247, 0.4, 0.14, "sawtooth", 124);
+    },
+  };
+})();
+
 const Wheel = memo(function Wheel({ target, spinId, spinning }) {
   const wheelRef = useRef(null), ballRef = useRef(null), ballCircleRef = useRef(null);
   const rotRef = useRef(0), ballRotRef = useRef(0), rafRef = useRef(null), idleRef = useRef(null);
@@ -299,6 +380,7 @@ const Wheel = memo(function Wheel({ target, spinId, spinning }) {
       if (t >= 1) {
         ballRotRef.current = bEnd;
         setBall(bEnd, POCKET_R);
+        RS.land();
         return;
       }
       let theta = b0 - K * (1 - Math.pow(1 - t, 3));   // fast at first, slows down
@@ -312,8 +394,16 @@ const Wheel = memo(function Wheel({ target, spinId, spinning }) {
       rafRef.current = requestAnimationFrame(step);
     };
     cancelAnimationFrame(rafRef.current);
+    RS.start(SPIN_MS / 1000);
+    const bounceTimers = [];
+    let tt = DROP_AT * SPIN_MS, gap = 90;
+    while (tt < SPIN_MS - 40) {
+      const at = tt, vol = 0.22 + 0.25 * (1 - at / SPIN_MS);
+      bounceTimers.push(setTimeout(() => RS.tick(vol), at));
+      tt += gap; gap = Math.min(420, gap * 1.14);
+    }
     rafRef.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafRef.current);
+    return () => { cancelAnimationFrame(rafRef.current); bounceTimers.forEach(clearTimeout); };
   }, [spinId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pockets = useMemo(() => ORDER.map((n, i) => {
@@ -615,7 +705,7 @@ function Roulette({ supabase, me, reload, say, cfg, onBack }) {
     if (sum > bal) { setAuto(false); setCount(BET_SECONDS); return flash("Balance too low for AUTO"); }
 
     const before = bal;
-    setPhase("spinning"); setWinNum(null); setBal(before - sum); sfx(220, 0.08);
+    setPhase("spinning"); setWinNum(null); setBal(before - sum);
     const { data, error } = await supabase.rpc("casino_spin", {
       p_game: "roulette", p_bet: sum,
       p_choice: list.map(b => ({ type: b.type, value: b.value, amount: b.amount })),
@@ -633,8 +723,9 @@ function Roulette({ supabase, me, reload, say, cfg, onBack }) {
       setStack([]);
       setBal(data.new_balance);
       setLast({ n: data.number, net, stake: sum, payout: data.won_amount });
-      if (net > 0) { flash(`WON ${R(data.won_amount)}`); playSfx(880, 0.25); speakWin(data.won_amount); }
+      if (net > 0) { flash(`WON ${R(data.won_amount)}`); RS.win(); speakWin(data.won_amount); }
       if (net > 0) setBurst(b => b + 1);
+      if (net < 0) RS.lose();
       setPhase("result");
       reload && reload();
       setTimeout(() => { setWinNum(null); setPhase("bet"); setCount(BET_SECONDS); }, 4500);
