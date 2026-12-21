@@ -1185,7 +1185,7 @@ export default function App() {
       </div>;
       const sec=(title,count)=><div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",margin:"20px 0 2px"}}><h3 style={{margin:0,fontSize:16}}>{title}</h3>{count!=null&&<span style={{fontSize:12,color:"#777"}}>{count}</span>}</div>;
       return <div className="pgb">
-        <div className="wc"><span style={{fontSize:12,opacity:.9}}>Total balance</span><h2>₹{(me.balance||0)+(me.winnings||0)}</h2><div className="wsplit"><div>Deposit balance<b>₹{me.balance||0}</b></div><div>Winnings<b>₹{me.winnings||0}</b></div></div></div>
+        <div className="wc"><span style={{fontSize:12,opacity:.9}}>Total balance</span><h2>₹{((+me.balance||0)+(+me.winnings||0)).toFixed(2)}</h2><div className="wsplit"><div>Deposit balance<b>₹{(+me.balance||0).toFixed(2)}</b></div><div>Winnings<b>₹{me.winnings||0}</b></div></div></div>
         <div style={{display:"flex",gap:8,margin:"14px 0 4px"}}><button className="btn gb" onClick={()=>go("deposit",{a:""})}>+ Add Money</button><button className="btn" onClick={()=>go("withdraw",{})}>Withdraw</button></div>
         {myW.length>0&&<>{sec("Withdrawals",Math.min(myW.length,5))}{myW.slice(0,5).map(w=>wRow(w.id,`₹${w.amount}`,`${w.upi} · ${fmt(w.created_at)}`,w.status,w.admin_note))}</>}
         {md.length>0&&<>{sec("Deposits",md.length)}{md.map(d=>wRow(d.id,`₹${d.amount}`,`${d.gateway} · ${fmt(d.created_at)}`,d.status))}</>}
@@ -1714,7 +1714,7 @@ export default function App() {
   const navBar = <nav>{(appMode==="casino"?CASINO_NAV:NAV).map(([n,l,d])=>{const on=!page&&nav===n; return <a key={n} className={on?"on":""} onClick={()=>{setPage(null);setNav(n)}}><svg viewBox="0 0 24 24"><path d={d}/></svg>{l}</a>})}</nav>;
   return wrap(<>{page ? sub() : <>
     <div className="hdr"><span className="hdrIcon" onClick={()=>go("profile")}><svg viewBox="0 0 24 24" width="18" height="18" fill="#fff"><circle cx="12" cy="8.2" r="4.2"/><path d="M3.8 21.5c.6-4.6 3.9-7.3 8.2-7.3s7.6 2.7 8.2 7.3z"/></svg></span><span className="brand"><Logo s={34}/>{appMode==="casino"?<span style={{color:"#f5c518"}}>ClashX7 🎰</span>:"ClashX7"}</span>
-      <span style={{display:"flex",gap:6}}><button className="ic" onClick={()=>{setPage(null);setNav("wallet")}}>₹{me.balance+me.winnings}</button></span></div>
+      <span style={{display:"flex",gap:6}}><button className="ic" onClick={()=>{setPage(null);setNav("wallet")}}>₹{((+me.balance||0)+(+me.winnings||0)).toFixed(2)}</button></span></div>
     {body()}
     </>}{!page&&navBar}</>);
 }
