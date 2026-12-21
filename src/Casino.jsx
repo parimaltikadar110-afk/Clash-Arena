@@ -2682,7 +2682,7 @@ function VipPage({ supabase, me, reload, say, onBack }) {
       if (error) throw error;
       setSt(data || {});
     } catch (e) { setMsg(e?.message || "Could not load VIP"); }
-  }, [supabase]);
+  }, [supabase, game]);
   useEffect(() => { load(); }, [load, me.balance, me.winnings]);
 
   const levels = st?.levels || [];
@@ -3863,13 +3863,20 @@ const CLT = {
   head: { background: "linear-gradient(180deg,#3b82f6,#2563eb)", color: "#fff", padding: "12px 14px 16px", borderRadius: "0 0 22px 22px" },
   card: { background: "#fff", borderRadius: 16, padding: 14, margin: "10px 12px", boxShadow: "0 2px 10px #0f172a0d" },
   tile: { width: 30, height: 40, borderRadius: 8, background: "#fff", color: "#1d4ed8", fontWeight: 900, fontSize: 24, display: "grid", placeItems: "center" },
-  colour: (c, on) => ({ flex: 1, height: 46, border: "none", borderRadius: 10, color: "#fff", fontWeight: 900, fontSize: 14, cursor: "pointer", background: c === "green" ? "#22c55e" : c === "violet" ? "#a855f7" : "#ef4444", outline: on ? "3px solid #1d4ed8" : "none", outlineOffset: 2 }),
-  ball: (n, on) => ({ aspectRatio: "1", borderRadius: "50%", border: on ? "3px solid #1d4ed8" : "2px solid #ffffffaa", color: "#fff", fontWeight: 900, fontSize: 16, cursor: "pointer", background: clBall(n), boxShadow: "0 3px 8px #0f172a33" }),
+  colour: (c, on) => ({ flex: 1, height: 46, border: "none", borderRadius: 10, color: "#fff", fontWeight: 900, fontSize: 14, cursor: "pointer", background: c === "green" ? "#22c55e" : c === "violet" ? "#a855f7" : "#ef4444", boxShadow: "0 4px 0 rgba(0,0,0,.18), 0 6px 14px rgba(15,23,42,.18)", transform: on ? "translateY(-1px)" : "none", outline: on ? "3px solid #1d4ed8" : "none", outlineOffset: 2 }),
+  ball: (n, on) => ({ aspectRatio: "1", borderRadius: "50%", border: on ? "3px solid #1d4ed8" : "2px solid #ffffffaa", color: "#fff", fontWeight: 900, fontSize: 16, cursor: "pointer", background: `radial-gradient(circle at 32% 26%,rgba(255,255,255,.6),transparent 34%), ${clBall(n)}`, boxShadow: "0 3px 8px #0f172a33, inset 0 -3px 0 rgba(0,0,0,.2)" }),
   split: (sd, on) => ({ flex: 1, height: 44, border: "none", color: "#fff", fontWeight: 900, fontSize: 14, cursor: "pointer", background: sd === "big" ? "#fb923c" : "#38bdf8", opacity: on ? 1 : 0.6, outline: on ? "3px solid #1d4ed8" : "none", outlineOffset: 2 }),
   chip: (on) => ({ flex: 1, height: 36, borderRadius: 8, border: `1px solid ${on ? "#2563eb" : "#dbe3ef"}`, background: on ? "#eff6ff" : "#fff", color: on ? "#1d4ed8" : "#475569", fontWeight: 800, fontSize: 12, cursor: "pointer" }),
   tab: (on) => ({ flex: 1, padding: "10px 0", border: "none", background: "transparent", fontWeight: 800, fontSize: 13, color: on ? "#2563eb" : "#64748b", borderBottom: on ? "2px solid #2563eb" : "2px solid transparent", cursor: "pointer" }),
   label: { fontSize: 13, fontWeight: 800, color: "#1f2937" },
 };
+
+const COLOR_TABS = [
+  { key: "color30", label: "30 SEC" },
+  { key: "color", label: "1 MIN" },
+  { key: "color180", label: "3 MIN" },
+  { key: "color300", label: "5 MIN" },
+];
 
 function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
   const MIN = +cfg?.min_bet || 10, MAX = +cfg?.max_bet || 50000;
@@ -3877,6 +3884,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
   const [bal, setBal] = useState(start);
   useEffect(() => { setBal(start); }, [start]);
 
+  const [game, setGame] = useState("color");
   const [base, setBase] = useState(10);
   const [qty, setQty] = useState(1);
   const [sel, setSel] = useState({ kind: "color", pick: "green" });
@@ -3888,9 +3896,10 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
   const [confirm, setConfirm] = useState(false);
   const [outcome, setOutcome] = useState(null);   // last settled order shown as a win/lose card
   const seenRef = useRef(null);
+  useEffect(() => { seenRef.current = null; setSt(null); setOutcome(null); }, [game]);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.rpc("casino_lottery_state", { p_game: "color" });
+    const { data, error } = await supabase.rpc("casino_lottery_state", { p_game: game });
     if (!error && data?.success) {
       setSt({ ...data, fetchedAt: Date.now() });
       const ls = data.last_settled;
@@ -3924,10 +3933,16 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
   const odds = sel.kind === "number" ? 9.6 : sel.kind === "color" && sel.pick === "violet" ? 4.8 : 1.92;
   const potential = Math.round(total * odds * 100) / 100;
   const selLabel = sel.kind === "number" ? `Number ${sel.pick}` : sel.kind === "size" ? (sel.pick === "big" ? "Big" : "Small") : sel.pick.charAt(0).toUpperCase() + sel.pick.slice(1);
-  const digits = String(secsLeft).padStart(2, "0").split("");
+  const digits = [...String(Math.floor(secsLeft / 60)).padStart(2, "0"), ...String(secsLeft % 60).padStart(2, "0")];
 
   const changeBase = v => { if (!busy) setBase(Math.max(1, Math.round(+v) || 1)); };
   const isSel = (k, p) => sel.kind === k && sel.pick === p;
+  const spinRandom = () => {
+    if (busy) return;
+    let k = 0;
+    const id = setInterval(() => { setSel({ kind: "number", pick: String(k % 10) }); k++; }, 70);
+    setTimeout(() => { clearInterval(id); setSel({ kind: "number", pick: String(Math.floor(Math.random() * 10)) }); }, 900);
+  };
 
   const askConfirm = () => {
     if (!open) return setMsg("Betting is closed for this period.");
@@ -3942,7 +3957,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
     if (busy) return;
     setBusy(true); setMsg("");
     try {
-      const { data, error } = await supabase.rpc("casino_lottery_bet", { p_game: "color", p_kind: sel.kind, p_pick: sel.pick, p_bet: total });
+      const { data, error } = await supabase.rpc("casino_lottery_bet", { p_game: game, p_kind: sel.kind, p_pick: sel.pick, p_bet: total });
       if (error || !data?.success) throw new Error(error?.message || "Could not place order");
       setBal(Number(data.new_balance) || 0);
       setMsg("Order placed for this period.");
@@ -3956,6 +3971,11 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
   return (
     <div style={CLT.page}>
       <div style={CLT.head}>
+        <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+          {COLOR_TABS.map(t => (
+            <button key={t.key} onClick={() => setGame(t.key)} style={{ flex: 1, padding: "7px 0", borderRadius: 999, border: "none", fontWeight: 800, fontSize: 12, cursor: "pointer", background: game === t.key ? "#fff" : "rgba(255,255,255,.18)", color: game === t.key ? "#2563eb" : "#fff" }}>{t.label}</button>
+          ))}
+        </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <button onClick={onBack} style={{ background: "rgba(255,255,255,.22)", border: "none", color: "#fff", borderRadius: 8, padding: "6px 12px", fontWeight: 800, cursor: "pointer" }}>‹ Lobby</button>
           <div style={{ fontWeight: 900, fontSize: 16, letterSpacing: 0.5 }}>Win Go</div>
@@ -3969,9 +3989,9 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 12, opacity: 0.85 }}>{open ? "Time remaining" : "Betting closed"}</div>
             <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", marginTop: 4, alignItems: "center" }}>
-              <div style={CLT.tile}>0</div><div style={CLT.tile}>0</div>
-              <span style={{ fontSize: 24, fontWeight: 900 }}>:</span>
               <div style={CLT.tile}>{digits[0]}</div><div style={CLT.tile}>{digits[1]}</div>
+              <span style={{ fontSize: 24, fontWeight: 900 }}>:</span>
+              <div style={CLT.tile}>{digits[2]}</div><div style={CLT.tile}>{digits[3]}</div>
             </div>
           </div>
         </div>
@@ -3995,7 +4015,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "14px 0 8px" }}>
           <span style={CLT.label}>Number</span>
-          <button disabled={busy} onClick={() => setSel({ kind: "number", pick: String(Math.floor(Math.random() * 10)) })}
+          <button disabled={busy} onClick={spinRandom}
             style={{ padding: "5px 14px", borderRadius: 999, border: "1px solid #2563eb", background: "#eff6ff", color: "#1d4ed8", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Random</button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 10 }}>
@@ -4004,7 +4024,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
           ))}
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-          {[["big", "BIG 5–9"], ["small", "SMALL 0–4"]].map(([sd, l]) => (
+          {[["big", "BIG"], ["small", "SMALL"]].map(([sd, l]) => (
             <button key={sd} disabled={busy} onClick={() => setSel({ kind: "size", pick: sd })} style={CLT.split(sd, isSel("size", sd))}>{l}</button>
           ))}
         </div>
@@ -4023,13 +4043,14 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
           <button disabled={busy} onClick={() => changeBase(base + 10)} style={{ width: 40, height: 40, borderRadius: 8, border: "1px solid #dbe3ef", background: "#fff", fontWeight: 900, fontSize: 18, cursor: "pointer" }}>+</button>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#64748b", margin: "12px 0 10px" }}>
-          <span>Order</span><b style={{ color: "#1f2937" }}>{selLabel} · {odds.toFixed(2)}×</b>
+          <span>Order</span><b style={{ color: "#1f2937" }}>{selLabel}</b>
         </div>
         <button disabled={busy || !open} onClick={askConfirm}
-          style={{ width: "100%", height: 50, borderRadius: 12, border: "none", background: "#f97316", color: "#fff", fontWeight: 900, fontSize: 16, cursor: busy || !open ? "not-allowed" : "pointer", opacity: busy || !open ? 0.6 : 1 }}>
+          style={{ width: "100%", height: 50, borderRadius: 12, border: "none", background: "linear-gradient(180deg,#fb923c,#ea580c)", boxShadow: "0 6px 16px rgba(234,88,12,.35)", color: "#fff", fontWeight: 900, fontSize: 16, cursor: busy || !open ? "not-allowed" : "pointer", opacity: busy || !open ? 0.6 : 1 }}>
           Total {RM(total)}
         </button>
-        <div style={{ textAlign: "center", minHeight: 18, marginTop: 8, fontSize: 12, color: "#b45309", fontWeight: 700 }}>{msg}</div>
+        <div style={{ textAlign: "center", marginTop: 8, fontSize: 13, color: "#16a34a", fontWeight: 800 }}>Win {RM(potential)}</div>
+        <div style={{ textAlign: "center", minHeight: 18, marginTop: 4, fontSize: 12, color: "#b45309", fontWeight: 700 }}>{msg}</div>
       </div>
 
       <div style={CLT.card}>
