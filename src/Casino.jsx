@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, memo, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, memo, useRef, Component } from "react";
 import SafeVault from "./SafeVault";
 
 /* ClashX7 Casino v5
@@ -5716,12 +5716,32 @@ const CASINO_AMT_CSS = `
 .cx-root input[type=number]::-webkit-outer-spin-button,.cx-root input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .cx-root input[type=number]::placeholder{color:#64748b !important;-webkit-text-fill-color:#64748b !important}
 `;
+// shows the real error on screen instead of a blank page if anything in the casino breaks
+class CasinoErrorBoundary extends Component {
+  constructor(props) { super(props); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  render() {
+    if (this.state.err) {
+      return (
+        <div style={{ minHeight: "100vh", background: "#0b1220", color: "#fff", padding: 20, fontFamily: "system-ui,sans-serif" }}>
+          <div style={{ fontWeight: 900, fontSize: 18, marginBottom: 10 }}>Casino could not open</div>
+          <div style={{ fontSize: 13, color: "#fca5a5", wordBreak: "break-word", marginBottom: 14 }}>{String(this.state.err && this.state.err.message ? this.state.err.message : this.state.err)}</div>
+          <button onClick={() => this.setState({ err: null })} style={{ padding: "10px 16px", borderRadius: 10, border: "none", background: "#2563eb", color: "#fff", fontWeight: 800, cursor: "pointer" }}>Try again</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function CasinoHub(props) {
   return (
-    <div className="cx-root" style={{ minHeight: "100vh" }}>
-      <style>{CASINO_AMT_CSS}</style>
-      <CasinoHubInner {...props} />
-    </div>
+    <CasinoErrorBoundary>
+      <div className="cx-root" style={{ minHeight: "100vh" }}>
+        <style>{CASINO_AMT_CSS}</style>
+        <CasinoHubInner {...props} />
+      </div>
+    </CasinoErrorBoundary>
   );
 }
 
@@ -5887,4 +5907,4 @@ export function ActivityPage({ supabase, me, reload, say, cfg }) {
       <div style={{ fontSize: 11, opacity: .6, textAlign: "center" }}>Virtual points only.</div>
     </div>
   );
-}q
+}
