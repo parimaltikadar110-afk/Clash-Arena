@@ -3983,7 +3983,11 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
             <button key={c} disabled={busy} onClick={() => setSel({ kind: "color", pick: c })} style={CLW.colour(c, isSel("color", c))}>{c.toUpperCase()}</button>
           ))}
         </div>
-        <div style={CLW.label}>NUMBER</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <div style={{ ...CLW.label, marginBottom: 0 }}>NUMBER</div>
+          <button disabled={busy} onClick={() => setSel({ kind: "number", pick: String(Math.floor(Math.random() * 10)) })}
+            style={{ padding: "5px 12px", borderRadius: 999, border: "1px solid #22304a", background: "#0b1220", color: "#e2e8f0", fontWeight: 800, fontSize: 11, cursor: "pointer" }}>Random</button>
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 8, marginBottom: 12 }}>
           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => (
             <button key={n} disabled={busy} onClick={() => setSel({ kind: "number", pick: String(n) })} style={CLW.ball(n, isSel("number", String(n)))}>{n}</button>
@@ -4023,6 +4027,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
       <div style={CLW.card}>
         <div style={{ display: "flex", borderBottom: "1px solid #1e2a3d", marginBottom: 10 }}>
           <button style={CLW.tab(pane === "history")} onClick={() => setPane("history")}>Game history</button>
+          <button style={CLW.tab(pane === "chart")} onClick={() => setPane("chart")}>Chart</button>
           <button style={CLW.tab(pane === "mine")} onClick={() => setPane("mine")}>My order</button>
         </div>
 
@@ -4045,6 +4050,23 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
           </div>
         )}
 
+        {pane === "chart" && (
+          <div>
+            <div style={{ display: "flex", gap: 10, fontSize: 12, marginBottom: 10 }}>
+              <span style={{ color: "#94a3b8" }}>Last {hist.length}</span>
+              <span>Big <b style={{ color: "#fde68a" }}>{hist.filter(h => h.number >= 5).length}</b></span>
+              <span>Small <b style={{ color: "#fde68a" }}>{hist.filter(h => h.number < 5).length}</b></span>
+              <span>Red <b style={{ color: "#f87171" }}>{hist.filter(h => (h.colors || []).includes("red")).length}</b></span>
+              <span>Green <b style={{ color: "#4ade80" }}>{hist.filter(h => (h.colors || []).includes("green")).length}</b></span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(10,1fr)", gap: 6 }}>
+              {[...hist].reverse().map((h, i) => (
+                <div key={i} title={`period ${h.period}`} style={{ aspectRatio: "1", borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 900, color: "#fff", background: clBall(Number(h.number)), border: "1px solid #0008" }}>{h.number}</div>
+              ))}
+              {hist.length === 0 && <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#64748b" }}>No results yet.</div>}
+            </div>
+          </div>
+        )}
         {pane === "mine" && (
           <div style={{ maxHeight: 360, overflowY: "auto" }}>
             <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.4fr 0.9fr 1fr", fontSize: 11, color: "#8b9bb4", padding: "4px 0", fontWeight: 700 }}>
