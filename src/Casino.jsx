@@ -5124,37 +5124,46 @@ const AVX = {
   input: { flex: 1, minWidth: 0, height: 36, borderRadius: 8, border: "1px solid #262633", background: "#0a0a0f", color: "#f8fafc", fontWeight: 800, fontSize: 15, textAlign: "center", boxSizing: "border-box" },
 };
 
-/* ---------- Aviator sound (synthesised) ---------- */
+/* ---------- Aviator sound (synthesised; every node is tracked so it can be stopped) ---------- */
 const AVS = (() => {
-  let hum = null;
-  const live = () => { const ac = getAC(); return ac && soundOn() ? ac : null; };
+  const live = new Set();
+  const track = (n) => { live.add(n); n.onended = () => live.delete(n); return n; };
+  const ctx = () => { const ac = getAC(); return ac && soundOn() ? ac : null; };
   const noise = (ac, secs) => {
     const b = ac.createBuffer(1, Math.floor(ac.sampleRate * secs), ac.sampleRate);
     const d = b.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const src = ac.createBufferSource(); src.buffer = b; return src;
+    const src = ac.createBufferSource(); src.buffer = b; return track(src);
   };
+  let hum = null;
   return {
-    launch() {                       // take-off whoosh
-      const ac = live(); if (!ac) return;
+    stopAll() {                                       // called when the player leaves the screen
+      live.forEach(n => { try { n.stop(); } catch {} });
+      live.clear(); hum = null;
+    },
+    launch(kind) {
+      const ac = ctx(); if (!ac) return;
       const t = ac.currentTime, src = noise(ac, 1.3);
-      const f = ac.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 1.4;
-      f.frequency.setValueAtTime(350, t); f.frequency.exponentialRampToValueAtTime(3200, t + 1.1);
-      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t);
+      const f = track(ac.createBiquadFilter()); f.type = "bandpass"; f.Q.value = kind === "aviator" ? 2.2 : 1.4;
+      f.frequency.setValueAtTime(kind === "aviator" ? 600 : 350, t);
+      f.frequency.exponentialRampToValueAtTime(kind === "aviator" ? 4200 : 3200, t + 1.1);
+      const g = track(ac.createGain()); g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.4, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0005, t + 1.2);
       src.connect(f).connect(g).connect(ac.destination); src.start(t); src.stop(t + 1.3);
     },
-    engineStart() {                  // engine hum during flight
-      const ac = live(); if (!ac || hum) return;
-      const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = 70;
-      const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 420;
-      const g = ac.createGain(); g.gain.value = 0.0001;
+    engineStart(kind) {
+      const ac = ctx(); if (!ac || hum) return;
+      const o = track(ac.createOscillator()); o.type = kind === "aviator" ? "triangle" : "sawtooth";
+      o.frequency.value = kind === "aviator" ? 110 : 70;
+      const f = track(ac.createBiquadFilter()); f.type = "lowpass"; f.frequency.value = 420;
+      const g = track(ac.createGain()); g.gain.value = 0.0001;
       g.gain.exponentialRampToValueAtTime(0.07, ac.currentTime + 0.6);
-      o.connect(f).connect(g).connect(ac.destination); o.start(); hum = { o, g, f };
+      o.connect(f).connect(g).connect(ac.destination); o.start(); hum = { o, g, f, kind };
     },
-    engineUpdate(m) {                // pitch rises with the multiplier
+    engineUpdate(m) {
       const ac = getAC(); if (!hum || !ac) return;
-      hum.o.frequency.setTargetAtTime(70 + Math.min(150, (m - 1) * 38), ac.currentTime, 0.25);
+      const base = hum.kind === "aviator" ? 110 : 70;
+      hum.o.frequency.setTargetAtTime(base + Math.min(150, (m - 1) * 38), ac.currentTime, 0.25);
       hum.f.frequency.setTargetAtTime(420 + Math.min(1100, (m - 1) * 190), ac.currentTime, 0.25);
     },
     engineStop() {
@@ -5163,22 +5172,23 @@ const AVS = (() => {
       h.g.gain.setTargetAtTime(0.0001, ac.currentTime, 0.12);
       setTimeout(() => { try { h.o.stop(); } catch {} }, 600);
     },
-    boom() {                         // crash explosion
-      const ac = live(); if (!ac) return;
+    boom(kind) {
+      const ac = ctx(); if (!ac) return;
       const t = ac.currentTime;
-      const o = ac.createOscillator(); o.type = "sine";
-      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
-      const og = ac.createGain(); og.gain.setValueAtTime(0.8, t); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.9);
+      const o = track(ac.createOscillator()); o.type = "sine";
+      o.frequency.setValueAtTime(kind === "aviator" ? 110 : 150, t);
+      o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
+      const og = track(ac.createGain()); og.gain.setValueAtTime(0.8, t); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.9);
       o.connect(og).connect(ac.destination); o.start(t); o.stop(t + 1);
-      const src = noise(ac, 1), f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 900;
-      const g = ac.createGain(); g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.9);
+      const src = noise(ac, 1), f = track(ac.createBiquadFilter()); f.type = "lowpass"; f.frequency.value = 900;
+      const g = track(ac.createGain()); g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.9);
       src.connect(f).connect(g).connect(ac.destination); src.start(t); src.stop(t + 1);
     },
-    chime() {                        // cash-out
-      const ac = live(); if (!ac) return;
+    chime() {
+      const ac = ctx(); if (!ac) return;
       const t = ac.currentTime;
       [659.25, 783.99, 987.77, 1318.5].forEach((fr, i) => {
-        const o = ac.createOscillator(), g = ac.createGain();
+        const o = track(ac.createOscillator()), g = track(ac.createGain());
         o.type = "triangle"; o.frequency.setValueAtTime(fr, t + i * 0.07);
         g.gain.setValueAtTime(0.0001, t + i * 0.07);
         g.gain.exponentialRampToValueAtTime(0.2, t + i * 0.07 + 0.01);
@@ -5189,14 +5199,31 @@ const AVS = (() => {
   };
 })();
 
-// flight path: from the bottom-left corner to the top-right corner (stage coordinates in %)
-const avPath = (t) => {
-  const p = 1 - Math.exp(-0.3 * t);
+// each game: its own title, sky, trail colours, plane icon and flight path
+const AV_GAMES = {
+  aviator:  { title: "AVIATOR",      game: "aviator",  icon: "jet",    trail: ["#ff3b30", "#ff8a3b"], bg: "radial-gradient(100% 70% at 50% 115%,#2a0a0a 0%,#070709 62%)" },
+  aviator2: { title: "AVIATOR 2",    game: "aviator2", icon: "jet",    trail: ["#ff3b30", "#ffb020"], bg: "radial-gradient(90% 70% at 70% 100%,#1a0a0a 0%,#070709 60%)" },
+  space:    { title: "SPACE CRASH",  game: "space",    icon: "rocket", trail: ["#8b5cf6", "#38bdf8"], bg: "radial-gradient(90% 70% at 50% 0%,#1b1040 0%,#05050c 65%)" },
+  dcrash:   { title: "DRAGON CRASH", game: "dcrash",   icon: "flame",  trail: ["#f97316", "#facc15"], bg: "radial-gradient(90% 70% at 50% 110%,#3b0a0a 0%,#0b0a0a 65%)" },
+};
+
+// flight path per game (stage coordinates in %)
+const avPathFor = (game, t) => {
+  if (game === "aviator") { const p = 1 - Math.exp(-0.22 * t); return [2 + 94 * p, 80 - 52 * p + 5 * Math.sin(p * Math.PI)]; }
+  if (game === "space")   { const p = 1 - Math.exp(-0.4 * t);  return [5 + 88 * p, 92 - 86 * p]; }
+  if (game === "dcrash")  { const p = 1 - Math.exp(-0.3 * t);  return [4 + 90 * p, 90 - 70 * Math.pow(p, 1.6) - 8 * Math.sin(p * Math.PI)]; }
+  const p = 1 - Math.exp(-0.3 * t);                              // aviator2: corner to corner
   return [4 + 90 * p, 90 - 80 * p - 5 * Math.sin(p * Math.PI)];
 };
 
+const AV_ICON = {
+  jet: <path d="M4 18 L56 15 L72 4 L78 6 L68 16 L80 18 L68 20 L78 30 L72 32 L56 21 L4 18Z" fill="#f8fafc" />,
+  rocket: <g><path d="M8 18 Q40 6 74 18 Q40 30 8 18Z" fill="#f8fafc" /><path d="M18 18 L6 8 L12 18 L6 28Z" fill="#ef4444" /><circle cx="50" cy="18" r="4" fill="#38bdf8" /></g>,
+  flame: <g><path d="M4 18 L-16 10 L-10 18 L-16 26Z" fill="#facc15" /><path d="M4 18 Q30 8 60 16 L80 18 L60 20 Q30 28 4 18Z" fill="#f97316" /></g>,
+};
+
 function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBack }) {
-  const title = variant === "aviator" ? "AVIATOR" : "AVIATOR 2";
+  const G = AV_GAMES[variant] || AV_GAMES.aviator2;
   const MIN = +cfg?.min_bet || 10, MAX = +cfg?.max_bet || 50000;
   const start0 = (Number(me.balance) || 0) + (Number(me.winnings) || 0);
   const [bal, setBal] = useState(start0);
@@ -5219,22 +5246,27 @@ function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBa
 
   const pollState = useCallback(async () => {
     const t0 = Date.now();
-    const { data, error } = await supabase.rpc("aviator_state");
+    const { data, error } = await supabase.rpc("aviator_state", { p_game: G.game });
     const t1 = Date.now();
     if (error || !data?.success) return;
     offRef.current = Number(data.server_ms) - (t0 + t1) / 2;
     setSt(data);
-  }, [supabase]);
+  }, [supabase, G.game]);
 
   const loadHist = useCallback(async () => {
-    const [g, m] = await Promise.all([supabase.rpc("crash_history"), supabase.rpc("aviator_my_history")]);
+    const [g, m] = await Promise.all([
+      supabase.rpc("crash_history", { p_game: G.game }),
+      supabase.rpc("aviator_my_history", { p_game: G.game }),
+    ]);
     if (!g.error && Array.isArray(g.data)) setHist(g.data);
     if (!m.error && Array.isArray(m.data)) setMine(m.data);
-  }, [supabase]);
+  }, [supabase, G.game]);
 
   useEffect(() => { pollState(); const id = setInterval(pollState, 200); return () => clearInterval(id); }, [pollState]);
   useEffect(() => { const id = setInterval(() => setTick(Date.now()), 40); return () => clearInterval(id); }, []);
   useEffect(() => { loadHist(); }, [loadHist, st?.round_id]);
+  // leaving the screen (or the app) silences this game's sound at once
+  useEffect(() => () => AVS.stopAll(), []);
 
   const nowS = tick + offRef.current;
   const startMs = st ? Number(st.start_ms) : 0;
@@ -5249,23 +5281,21 @@ function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBa
   const showCrash = phase === "waiting" && !!lc && crashAgo < 6000;
   const cashAmt = hasOpen ? Math.round(Number(myBet.bet) * mult * 100) / 100 : 0;
 
-  // ----- sound + phase transitions -----
   useEffect(() => {
     const prev = prevPhaseRef.current;
-    if (phase === "flying" && prev !== "flying") { AVS.launch(); AVS.engineStart(); }
+    if (phase === "flying" && prev !== "flying") { AVS.launch(G.game === "aviator" ? "aviator" : "other"); AVS.engineStart(G.game === "aviator" ? "aviator" : "other"); }
     if (phase !== "flying" && prev === "flying") AVS.engineStop();
     prevPhaseRef.current = phase;
-  }, [phase]);
+  }, [phase, G.game]);
   useEffect(() => { if (phase === "flying") AVS.engineUpdate(mult); }, [mult, phase]);
   useEffect(() => {
     const key = lc ? lc.round_id : null;
     if (key && prevCrashRef.current !== key) {
       prevCrashRef.current = key;
-      if (crashAgo < 3000) AVS.boom();
+      if (crashAgo < 3000) AVS.boom(G.game === "aviator" ? "aviator" : "other");
     }
-  }, [lc, crashAgo]);
+  }, [lc, crashAgo, G.game]);
 
-  // auto cash-out at the chosen multiplier (the server still validates it)
   useEffect(() => {
     if (phase === "flying" && hasOpen && mode === "auto" && mult >= autoAt && !cashingRef.current) cash();
   }, [mult, phase, hasOpen, mode, autoAt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -5275,7 +5305,7 @@ function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBa
     if (bet < MIN) return setMsg(`Minimum bet ${R(MIN)}`);
     if (bet > bal) return setMsg("Balance too low");
     setBusy(true); setMsg("");
-    const { data, error } = await supabase.rpc("aviator_bet", { p_bet: bet });
+    const { data, error } = await supabase.rpc("aviator_bet", { p_game: G.game, p_bet: bet });
     setBusy(false);
     if (error || !data?.success) return setMsg(error?.message || "Could not place bet");
     setBal(Number(data.new_balance) || 0);
@@ -5306,20 +5336,19 @@ function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBa
 
   const changeBet = (v) => { if (phase === "waiting") setBet(Math.min(MAX, Math.max(MIN, Math.round(+v) || MIN))); };
 
-  // ----- geometry -----
-  const [px, py] = avPath(elapsed);
-  const [qx, qy] = avPath(elapsed + 0.05);
-  const angle = Math.atan2(qy - py, qx - px) * 180 / Math.PI;      // plane points along its flight path
+  const [px, py] = avPathFor(G.game, elapsed);
+  const [qx, qy] = avPathFor(G.game, elapsed + 0.05);
+  const angle = Math.atan2(qy - py, qx - px) * 180 / Math.PI;
   const trailPts = [];
-  for (let i = 0; i <= 40; i++) { const t = (elapsed * i) / 40; const [x, y] = avPath(t); trailPts.push(`${x},${y}`); }
+  for (let i = 0; i <= 40; i++) { const t = (elapsed * i) / 40; const [x, y] = avPathFor(G.game, t); trailPts.push(`${x},${y}`); }
   const crashT = lc ? Math.log(Number(lc.crash_point)) / 0.07 : 0;
-  const [cx, cy] = avPath(crashT);                                 // where the plane exploded
+  const [cx, cy] = avPathFor(G.game, crashT);
   const flyingOut = showCrash && crashAgo < 1200;
 
   let big, label;
   if (phase === "flying") { big = `${mult.toFixed(2)}x`; label = "FLYING"; }
   else if (showCrash) { big = `${Number(lc.crash_point).toFixed(2)}x`; label = "FLEW AWAY!"; }
-  else { big = `${countdown}s`; label = hasOpen ? "BET PLACED · TAKE-OFF SOON" : "NEXT PLANE TAKES OFF IN"; }
+  else { big = `${countdown}s`; label = hasOpen ? "BET PLACED · TAKE-OFF SOON" : "NEXT ROUND IN"; }
 
   const topList = [...hist].sort((x, y) => Number(y.crash_point) - Number(x.crash_point)).slice(0, 50);
 
@@ -5335,62 +5364,53 @@ function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBa
 
       <div style={AVX.bar}>
         <button onClick={onBack} style={{ ...AVX.small(false), flex: "none", padding: "6px 12px" }}>‹ Lobby</button>
-        <div style={{ fontWeight: 900, letterSpacing: 1, color: "#ff3b30" }}>{title}</div>
+        <div style={{ fontWeight: 900, letterSpacing: 1, color: "#ff3b30" }}>{G.title}</div>
         <div style={{ fontWeight: 800, color: "#fde68a", fontSize: 13 }}>{R(bal)}</div>
       </div>
 
       <div style={AVX.hist}>
-        {hist.length === 0 && <span style={{ fontSize: 12, opacity: .6 }}>No planes yet</span>}
+        {hist.length === 0 && <span style={{ fontSize: 12, opacity: .6 }}>No rounds yet</span>}
         {hist.map((h) => <span key={h.id} style={AVX.chip(Number(h.crash_point))}>{Number(h.crash_point).toFixed(2)}x</span>)}
       </div>
 
-      <div style={{ ...AVX.stage, height: 320 }}>
-        {/* moving grid while flying, faint glow when waiting */}
+      <div style={{ ...AVX.stage, height: 320, background: G.bg }}>
         <div style={{ position: "absolute", inset: 0, opacity: phase === "flying" ? .45 : .2,
           backgroundImage: "linear-gradient(90deg,#ffffff10 1px,transparent 1px),linear-gradient(#ffffff08 1px,transparent 1px)",
           backgroundSize: "44px 44px", animation: phase === "flying" ? "avDrift 1s linear infinite" : "none" }} />
         <div style={{ position: "absolute", left: "-10%", bottom: "-30%", width: "70%", height: "90%", borderRadius: "50%",
-          background: "radial-gradient(closest-side,#ff3b3033,transparent)", animation: "avGlowIdle 3s ease-in-out infinite" }} />
+          background: `radial-gradient(closest-side,${G.trail[0]}33,transparent)`, animation: "avGlowIdle 3s ease-in-out infinite" }} />
 
-        {/* trail: the path the plane has already flown */}
         {phase === "flying" && (
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
             <defs>
-              <linearGradient id="avTrail" x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0" stopColor="#ff3b30" stopOpacity="0" />
-                <stop offset=".65" stopColor="#ff3b30" stopOpacity=".9" />
-                <stop offset="1" stopColor="#ffb020" stopOpacity="1" />
+              <linearGradient id={`avTrail-${G.game}`} x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0" stopColor={G.trail[0]} stopOpacity="0" />
+                <stop offset=".65" stopColor={G.trail[0]} stopOpacity=".9" />
+                <stop offset="1" stopColor={G.trail[1]} stopOpacity="1" />
               </linearGradient>
-              <filter id="avGlow"><feGaussianBlur stdDeviation="0.9" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+              <filter id={`avGlow-${G.game}`}><feGaussianBlur stdDeviation="0.9" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
             </defs>
-            <polyline points={trailPts.join(" ")} fill="none" stroke="url(#avTrail)" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" filter="url(#avGlow)" />
+            <polyline points={trailPts.join(" ")} fill="none" stroke={`url(#avTrail-${G.game})`} strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" filter={`url(#avGlow-${G.game})`} />
           </svg>
         )}
 
-        {/* the jet, flying from the bottom-left corner to the top-right corner */}
         {(phase === "flying" || flyingOut) && (() => {
-          const [x, y] = flyingOut ? avPath(crashT + 0.6) : [px, py];
+          const [x, y] = flyingOut ? avPathFor(G.game, crashT + 0.6) : [px, py];
           return (
             <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: `translate(-50%,-50%) rotate(${angle}deg)`,
               transition: flyingOut ? "left .6s ease-in, top .6s ease-in, opacity .6s" : "none", opacity: flyingOut ? 0 : 1,
               animation: "avJet 0.6s ease-in-out infinite" }}>
-              <svg width="84" height="36" viewBox="0 0 84 36">
-                <path d="M4 18 L56 15 L72 4 L78 6 L68 16 L80 18 L68 20 L78 30 L72 32 L56 21 L4 18Z" fill="#f8fafc" />
-                <path d="M16 17 L52 16 L52 19 L16 19Z" fill="#ff3b30" />
-                <path d="M4 18 L-14 12 L-10 18 L-14 24Z" fill="#ff8a3b" opacity=".9" />
-              </svg>
+              <svg width="84" height="36" viewBox="0 0 84 36">{AV_ICON[G.icon]}</svg>
             </div>
           );
         })()}
 
-        {/* explosion where the plane crashed */}
         {showCrash && crashAgo < 1400 && (
           <div style={{ position: "absolute", left: `${cx}%`, top: `${cy}%`, width: 0, height: 0 }}>
             <div style={{ position: "absolute", left: -40, top: -40, width: 80, height: 80, borderRadius: "50%",
               background: "radial-gradient(circle,#fff7ed 0%,#fb923c 35%,#ef4444 60%,transparent 70%)", animation: "avBoom 1s ease-out forwards" }} />
             {[0, 45, 90, 135, 180, 225, 270, 315].map(a => (
-              <span key={a} style={{ position: "absolute", left: -2, top: -2, width: 4, height: 16, borderRadius: 2, background: "#fde68a",
-                "--a": `${a}deg`, animation: "avSpark 0.9s ease-out forwards" }} />
+              <span key={a} style={{ position: "absolute", left: -2, top: -2, width: 4, height: 16, borderRadius: 2, background: "#fde68a", "--a": `${a}deg`, animation: "avSpark 0.9s ease-out forwards" }} />
             ))}
           </div>
         )}
@@ -5430,7 +5450,7 @@ function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBa
         ) : (
           <button disabled={busy || phase !== "waiting" || hasOpen} onClick={placeBet}
             style={{ width: "100%", height: 56, borderRadius: 10, border: "none", cursor: phase === "waiting" && !hasOpen ? "pointer" : "not-allowed", color: "#04130a", fontWeight: 900, fontSize: 18, background: phase === "waiting" && !hasOpen ? "#22c55e" : "#26303a", opacity: busy ? .6 : 1 }}>
-            {phase === "flying" ? "PLANE IN FLIGHT" : hasOpen ? "BET PLACED" : `BET ${R(bet)}`}
+            {phase === "flying" ? "IN FLIGHT" : hasOpen ? "BET PLACED" : `BET ${R(bet)}`}
           </button>
         )}
         <div style={{ textAlign: "center", minHeight: 18, marginTop: 8, fontSize: 12, fontWeight: 700, color: "#fde68a" }}>{msg}</div>
@@ -5456,10 +5476,10 @@ function AviatorPro({ variant = "aviator2", supabase, me, reload, say, cfg, onBa
                 );
               }))}
           {tab === "top" && (topList.length === 0
-            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>No planes yet.</div>
+            ? <div style={{ fontSize: 12, color: "#71717a", padding: 6 }}>No rounds yet.</div>
             : topList.map((h, i) => (
                 <div key={h.id} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: 12, padding: "6px 0", borderTop: i ? "1px solid #1a1a22" : "none" }}>
-                  <span style={{ color: "#a1a1aa" }}>Plane #{h.id}</span>
+                  <span style={{ color: "#a1a1aa" }}>Round #{h.id}</span>
                   <span style={{ textAlign: "right", fontWeight: 800, color: Number(h.crash_point) >= 10 ? "#e879f9" : Number(h.crash_point) >= 2 ? "#a78bfa" : "#60a5fa" }}>{Number(h.crash_point).toFixed(2)}x</span>
                 </div>
               )))}
@@ -5511,7 +5531,7 @@ function CasinoHubInner({ supabase, me, reload, say, cfg }) {
   if (view === "minespro") return <ModeSwitch Manual={MinesPro} Auto={AutoMines} {...common} />;
   if (view === "chicken2") return <ChickenRoad2 {...common} />;
   if (view === "aviator2") return <AviatorPro variant="aviator2" {...common} />;
-  if (view === "space" || view === "dcrash") return <CrashGame variant={view} supabase={supabase} me={me} reload={reload} say={say} cfg={gameCfg} onBack={() => setView("lobby")} />;
+  if (view === "space" || view === "dcrash") return <AviatorPro variant={view} {...common} />;
   if (view === "chicken") return <ChickenRoad supabase={supabase} me={me} reload={reload} say={say} cfg={gameCfg} onBack={() => setView("lobby")} />;
   if (view === "vault") return (
     <div style={{ background: "linear-gradient(180deg,#0a1f14 0%,#050d09 100%)", minHeight: "100vh", padding: "14px 12px 40px", boxSizing: "border-box" }}>
