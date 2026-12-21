@@ -2682,7 +2682,7 @@ function VipPage({ supabase, me, reload, say, onBack }) {
       if (error) throw error;
       setSt(data || {});
     } catch (e) { setMsg(e?.message || "Could not load VIP"); }
-  }, [supabase, game]);
+  }, [supabase]);
   useEffect(() => { load(); }, [load, me.balance, me.winnings]);
 
   const levels = st?.levels || [];
@@ -3900,6 +3900,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.rpc("casino_lottery_state", { p_game: game });
+    if (error) setMsg(error.message);
     if (!error && data?.success) {
       setSt({ ...data, fetchedAt: Date.now() });
       const ls = data.last_settled;
@@ -3908,7 +3909,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
         else if (ls.period !== seenRef.current) { seenRef.current = ls.period; setOutcome(ls); }
       }
     }
-  }, [supabase]);
+  }, [supabase, game]);
 
   useEffect(() => {
     if (!outcome) return undefined;
@@ -5886,4 +5887,4 @@ export function ActivityPage({ supabase, me, reload, say, cfg }) {
       <div style={{ fontSize: 11, opacity: .6, textAlign: "center" }}>Virtual points only.</div>
     </div>
   );
-}
+}q
