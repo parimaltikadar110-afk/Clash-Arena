@@ -3903,10 +3903,11 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
     if (error) setMsg(error.message);
     if (!error && data?.success) {
       setSt({ ...data, fetchedAt: Date.now() });
+      if (data.balance != null) setBal(Number(data.balance) || 0);
       const ls = data.last_settled;
       if (ls) {
         if (seenRef.current === null) seenRef.current = ls.period;          // first open: do not replay old results
-        else if (ls.period !== seenRef.current) { seenRef.current = ls.period; setOutcome(ls); }
+        else if (ls.period !== seenRef.current) { seenRef.current = ls.period; setOutcome(ls); reload && reload(); }
       }
     }
   }, [supabase, game]);
@@ -4130,14 +4131,14 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
               {outcome.status === "won" ? "YOU WIN" : "YOU LOSE"}
             </div>
             <div style={{ fontSize: 22, fontWeight: 900, color: outcome.status === "won" ? "#fef9c3" : "#fca5a5" }}>
-              {outcome.status === "won" ? `+${RM(Number(outcome.payout) - Number(outcome.bet))}` : `-${RM(Number(outcome.bet))}`}
+              {outcome.status === "won" ? `Total won ${RM(Number(outcome.payout))}` : "No win this time"}
             </div>
             <div style={{ display: "flex", justifyContent: "center", gap: 14, alignItems: "center", marginTop: 18 }}>
               <div style={{ width: 66, height: 66, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 26, fontWeight: 900, border: "3px solid #fff", color: "#fff", background: clBall(Number(outcome.number)) }}>{outcome.number}</div>
               <div style={{ textAlign: "left", fontSize: 12, lineHeight: 1.7 }}>
                 <div>{String(outcome.kind).toUpperCase()} · {String(outcome.pick).toUpperCase()}</div>
                 <div>Stake {RM(Number(outcome.bet))}</div>
-                <div>{outcome.status === "won" ? `Returned ${RM(Number(outcome.payout))}` : "Stake lost"}</div>
+                <div>{outcome.status === "won" ? "Added to your balance" : "Better luck next period"}</div>
               </div>
             </div>
             <div style={{ marginTop: 18, fontSize: 11, opacity: .7 }}>Tap to continue</div>
