@@ -3857,6 +3857,20 @@ const CLW = {
 };
 const clBall = (n) => (n === 0 ? "linear-gradient(135deg,#dc2626 50%,#7c3aed 50%)" : n === 5 ? "linear-gradient(135deg,#16a34a 50%,#7c3aed 50%)" : [2, 4, 6, 8].includes(n) ? "#dc2626" : "#16a34a");
 
+/* ---------- Win Go (light, blue header; same logic) ---------- */
+const CLT = {
+  page: { minHeight: "100vh", background: "#eef3fa", color: "#1f2937", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", paddingBottom: 40 },
+  head: { background: "linear-gradient(180deg,#3b82f6,#2563eb)", color: "#fff", padding: "12px 14px 16px", borderRadius: "0 0 22px 22px" },
+  card: { background: "#fff", borderRadius: 16, padding: 14, margin: "10px 12px", boxShadow: "0 2px 10px #0f172a0d" },
+  tile: { width: 30, height: 40, borderRadius: 8, background: "#fff", color: "#1d4ed8", fontWeight: 900, fontSize: 24, display: "grid", placeItems: "center" },
+  colour: (c, on) => ({ flex: 1, height: 46, border: "none", borderRadius: 10, color: "#fff", fontWeight: 900, fontSize: 14, cursor: "pointer", background: c === "green" ? "#22c55e" : c === "violet" ? "#a855f7" : "#ef4444", outline: on ? "3px solid #1d4ed8" : "none", outlineOffset: 2 }),
+  ball: (n, on) => ({ aspectRatio: "1", borderRadius: "50%", border: on ? "3px solid #1d4ed8" : "2px solid #ffffffaa", color: "#fff", fontWeight: 900, fontSize: 16, cursor: "pointer", background: clBall(n), boxShadow: "0 3px 8px #0f172a33" }),
+  split: (sd, on) => ({ flex: 1, height: 44, border: "none", color: "#fff", fontWeight: 900, fontSize: 14, cursor: "pointer", background: sd === "big" ? "#fb923c" : "#38bdf8", opacity: on ? 1 : 0.6, outline: on ? "3px solid #1d4ed8" : "none", outlineOffset: 2 }),
+  chip: (on) => ({ flex: 1, height: 36, borderRadius: 8, border: `1px solid ${on ? "#2563eb" : "#dbe3ef"}`, background: on ? "#eff6ff" : "#fff", color: on ? "#1d4ed8" : "#475569", fontWeight: 800, fontSize: 12, cursor: "pointer" }),
+  tab: (on) => ({ flex: 1, padding: "10px 0", border: "none", background: "transparent", fontWeight: 800, fontSize: 13, color: on ? "#2563eb" : "#64748b", borderBottom: on ? "2px solid #2563eb" : "2px solid transparent", cursor: "pointer" }),
+  label: { fontSize: 13, fontWeight: 800, color: "#1f2937" },
+};
+
 function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
   const MIN = +cfg?.min_bet || 10, MAX = +cfg?.max_bet || 50000;
   const start = (Number(me.balance) || 0) + (Number(me.winnings) || 0);
@@ -3938,112 +3952,106 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
     finally { setBusy(false); }
   };
 
-  return (
-    <div style={CLW.page}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-        <button onClick={onBack} style={{ ...CLW.qty(false), flex: "none", padding: "8px 14px" }}>‹ Lobby</button>
-        <div style={{ fontWeight: 900, letterSpacing: 1.2 }}>COLOUR · 60 SEC</div>
-        <div style={{ fontWeight: 800, color: "#fde68a", fontSize: 13 }}>{R(bal)}</div>
-      </div>
 
-      <div style={CLW.card}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+  return (
+    <div style={CLT.page}>
+      <div style={CLT.head}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <button onClick={onBack} style={{ background: "rgba(255,255,255,.22)", border: "none", color: "#fff", borderRadius: 8, padding: "6px 12px", fontWeight: 800, cursor: "pointer" }}>‹ Lobby</button>
+          <div style={{ fontWeight: 900, fontSize: 16, letterSpacing: 0.5 }}>Win Go</div>
+          <div style={{ fontWeight: 800, fontSize: 13 }}>{R(bal)}</div>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: 14 }}>
           <div>
-            <div style={CLW.label}>PERIOD</div>
-            <div style={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{st?.period ?? "—"}</div>
+            <div style={{ fontSize: 12, opacity: 0.85 }}>Period</div>
+            <div style={{ fontSize: 15, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{st?.period ?? "—"}</div>
           </div>
           <div style={{ textAlign: "right" }}>
-            <div style={CLW.label}>{open ? "TIME REMAINING" : "BETTING CLOSED"}</div>
-            <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", alignItems: "center" }}>
-              <div style={CLW.digit}>0</div><div style={CLW.digit}>0</div>
-              <span style={{ color: "#8b9bb4", fontWeight: 900 }}>:</span>
-              <div style={CLW.digit}>{digits[0]}</div><div style={CLW.digit}>{digits[1]}</div>
+            <div style={{ fontSize: 12, opacity: 0.85 }}>{open ? "Time remaining" : "Betting closed"}</div>
+            <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", marginTop: 4, alignItems: "center" }}>
+              <div style={CLT.tile}>0</div><div style={CLT.tile}>0</div>
+              <span style={{ fontSize: 24, fontWeight: 900 }}>:</span>
+              <div style={CLT.tile}>{digits[0]}</div><div style={CLT.tile}>{digits[1]}</div>
             </div>
           </div>
         </div>
-        <div style={{ height: 4, borderRadius: 4, background: "#1e2a3d", overflow: "hidden" }}>
-          <div style={{ height: "100%", width: `${(secsLeft / 60) * 100}%`, background: open ? "#38bdf8" : "#ef4444", transition: "width .25s linear" }} />
-        </div>
       </div>
 
-      <div style={{ ...CLW.card, display: "flex", alignItems: "center", gap: 14 }}>
-        <div style={{ width: 64, height: 64, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 26, fontWeight: 900, color: "#fff", border: "3px solid #f8fafc", background: last ? clBall(last.number) : "#1e2a3d" }}>
+      <div style={{ ...CLT.card, display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ width: 58, height: 58, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 24, fontWeight: 900, color: "#fff", background: last ? clBall(last.number) : "#cbd5e1", boxShadow: "0 4px 12px #0f172a33" }}>
           {last ? last.number : "–"}
         </div>
         <div>
-          <div style={CLW.label}>LAST RESULT</div>
+          <div style={{ fontSize: 12, color: "#64748b" }}>Last result</div>
           <div style={{ fontWeight: 800 }}>{last ? `${last.number} · ${last.number >= 5 ? "Big" : "Small"} · ${(last.colors || []).join(" / ")}` : "Waiting for first draw"}</div>
         </div>
       </div>
 
-      <div style={CLW.card}>
-        <div style={CLW.label}>COLOUR</div>
-        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+      <div style={CLT.card}>
+        <div style={{ display: "flex", gap: 8 }}>
           {["green", "violet", "red"].map(c => (
-            <button key={c} disabled={busy} onClick={() => setSel({ kind: "color", pick: c })} style={CLW.colour(c, isSel("color", c))}>{c.toUpperCase()}</button>
+            <button key={c} disabled={busy} onClick={() => setSel({ kind: "color", pick: c })} style={CLT.colour(c, isSel("color", c))}>{c.toUpperCase()}</button>
           ))}
         </div>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <div style={{ ...CLW.label, marginBottom: 0 }}>NUMBER</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "14px 0 8px" }}>
+          <span style={CLT.label}>Number</span>
           <button disabled={busy} onClick={() => setSel({ kind: "number", pick: String(Math.floor(Math.random() * 10)) })}
-            style={{ padding: "5px 12px", borderRadius: 999, border: "1px solid #22304a", background: "#0b1220", color: "#e2e8f0", fontWeight: 800, fontSize: 11, cursor: "pointer" }}>Random</button>
+            style={{ padding: "5px 14px", borderRadius: 999, border: "1px solid #2563eb", background: "#eff6ff", color: "#1d4ed8", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Random</button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 8, marginBottom: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 10 }}>
           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => (
-            <button key={n} disabled={busy} onClick={() => setSel({ kind: "number", pick: String(n) })} style={CLW.ball(n, isSel("number", String(n)))}>{n}</button>
+            <button key={n} disabled={busy} onClick={() => setSel({ kind: "number", pick: String(n) })} style={CLT.ball(n, isSel("number", String(n)))}>{n}</button>
           ))}
         </div>
-        <div style={CLW.label}>BIG / SMALL</div>
-        <div style={{ display: "flex", gap: 6, background: "#0b1220", borderRadius: 10, padding: 3 }}>
-          {[["big", "BIG 5–9"], ["small", "SMALL 0–4"]].map(([s, l]) => (
-            <button key={s} disabled={busy} onClick={() => setSel({ kind: "size", pick: s })} style={CLW.seg(isSel("size", s))}>{l}</button>
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          {[["big", "BIG 5–9"], ["small", "SMALL 0–4"]].map(([sd, l]) => (
+            <button key={sd} disabled={busy} onClick={() => setSel({ kind: "size", pick: sd })} style={CLT.split(sd, isSel("size", sd))}>{l}</button>
           ))}
         </div>
       </div>
 
-      <div style={CLW.card}>
-        <div style={CLW.label}>QUANTITY</div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+      <div style={CLT.card}>
+        <div style={{ display: "flex", gap: 6 }}>
           {[1, 5, 10, 20, 50, 100].map(q => (
-            <button key={q} disabled={busy} onClick={() => setQty(q)} style={CLW.qty(qty === q)}>×{q}</button>
+            <button key={q} disabled={busy} onClick={() => setQty(q)} style={CLT.chip(qty === q)}>X{q}</button>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <button disabled={busy} onClick={() => changeBase(base - 10)} style={{ ...CLW.qty(false), flex: "none", width: 40 }}>−</button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}>
+          <button disabled={busy} onClick={() => changeBase(base - 10)} style={{ width: 40, height: 40, borderRadius: 8, border: "1px solid #dbe3ef", background: "#fff", fontWeight: 900, fontSize: 18, cursor: "pointer" }}>−</button>
           <input type="number" value={base} disabled={busy} onChange={e => setBase(+e.target.value || 0)} onBlur={e => changeBase(e.target.value)}
-            style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 8, border: "1px solid #22304a", background: "#0b1220", color: "#f8fafc", fontWeight: 800, textAlign: "center", boxSizing: "border-box" }} />
-          <button disabled={busy} onClick={() => changeBase(base + 10)} style={{ ...CLW.qty(false), flex: "none", width: 40 }}>+</button>
+            style={{ flex: 1, minWidth: 0, height: 40, borderRadius: 8, border: "1px solid #dbe3ef", textAlign: "center", fontWeight: 800, fontSize: 16, boxSizing: "border-box" }} />
+          <button disabled={busy} onClick={() => changeBase(base + 10)} style={{ width: 40, height: 40, borderRadius: 8, border: "1px solid #dbe3ef", background: "#fff", fontWeight: 900, fontSize: 18, cursor: "pointer" }}>+</button>
         </div>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#8b9bb4", margin: "10px 0" }}>
-          <span>Order</span><b style={{ color: "#e5e7eb" }}>{selLabel} · {odds.toFixed(2)}×</b>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#64748b", margin: "12px 0 10px" }}>
+          <span>Order</span><b style={{ color: "#1f2937" }}>{selLabel} · {odds.toFixed(2)}×</b>
         </div>
         <button disabled={busy || !open} onClick={askConfirm}
-          style={{ width: "100%", padding: "14px 0", borderRadius: 10, border: "none", cursor: busy || !open ? "not-allowed" : "pointer", color: "#fff", fontWeight: 900, fontSize: 15, background: "linear-gradient(90deg,#0ea5e9,#2563eb)", opacity: busy || !open ? 0.5 : 1 }}>
-          TOTAL {RM(total)}
+          style={{ width: "100%", height: 50, borderRadius: 12, border: "none", background: "#f97316", color: "#fff", fontWeight: 900, fontSize: 16, cursor: busy || !open ? "not-allowed" : "pointer", opacity: busy || !open ? 0.6 : 1 }}>
+          Total {RM(total)}
         </button>
-        <div style={{ textAlign: "center", minHeight: 18, marginTop: 8, fontSize: 12, color: "#fde68a", fontWeight: 700 }}>{msg}</div>
+        <div style={{ textAlign: "center", minHeight: 18, marginTop: 8, fontSize: 12, color: "#b45309", fontWeight: 700 }}>{msg}</div>
       </div>
 
-      <div style={CLW.card}>
-        <div style={{ display: "flex", borderBottom: "1px solid #1e2a3d", marginBottom: 10 }}>
-          <button style={CLW.tab(pane === "history")} onClick={() => setPane("history")}>Game history</button>
-          <button style={CLW.tab(pane === "chart")} onClick={() => setPane("chart")}>Chart</button>
-          <button style={CLW.tab(pane === "mine")} onClick={() => setPane("mine")}>My order</button>
+      <div style={CLT.card}>
+        <div style={{ display: "flex", borderBottom: "1px solid #e5e7eb", marginBottom: 10 }}>
+          <button style={CLT.tab(pane === "history")} onClick={() => setPane("history")}>Game history</button>
+          <button style={CLT.tab(pane === "chart")} onClick={() => setPane("chart")}>Chart</button>
+          <button style={CLT.tab(pane === "mine")} onClick={() => setPane("mine")}>My order</button>
         </div>
 
         {pane === "history" && (
           <div style={{ maxHeight: 360, overflowY: "auto" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 0.8fr 0.8fr", fontSize: 11, color: "#8b9bb4", padding: "4px 0", fontWeight: 700 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 0.8fr 0.8fr", fontSize: 11, color: "#64748b", padding: "4px 0", fontWeight: 800 }}>
               <span>Period</span><span>Number</span><span>Size</span><span>Colour</span>
             </div>
-            {hist.length === 0 && <div style={{ fontSize: 12, color: "#64748b", padding: "10px 0" }}>No results yet.</div>}
+            {hist.length === 0 && <div style={{ fontSize: 12, color: "#94a3b8", padding: "10px 0" }}>No results yet.</div>}
             {hist.map((h, i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 0.8fr 0.8fr", fontSize: 12, padding: "8px 0", borderTop: "1px solid #1e2a3d", alignItems: "center", fontVariantNumeric: "tabular-nums" }}>
-                <span style={{ color: "#94a3b8" }}>{String(h.period).slice(-5)}</span>
+              <div key={i} style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 0.8fr 0.8fr", fontSize: 12, padding: "9px 0", borderTop: "1px solid #eef2f7", alignItems: "center", fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ color: "#64748b" }}>{String(h.period).slice(-5)}</span>
                 <span style={{ fontWeight: 800 }}>{h.number}</span>
-                <span>{h.number >= 5 ? "Big" : "Small"}</span>
+                <span style={{ color: h.number >= 5 ? "#ea580c" : "#0284c7", fontWeight: 800 }}>{h.number >= 5 ? "Big" : "Small"}</span>
                 <span style={{ display: "flex", gap: 4 }}>
-                  {(h.colors || []).map(c => <i key={c} style={{ width: 9, height: 9, borderRadius: "50%", display: "inline-block", background: c === "green" ? "#16a34a" : c === "violet" ? "#7c3aed" : "#dc2626" }} />)}
+                  {(h.colors || []).map(c => <i key={c} style={{ width: 10, height: 10, borderRadius: "50%", display: "inline-block", background: c === "green" ? "#22c55e" : c === "violet" ? "#a855f7" : "#ef4444" }} />)}
                 </span>
               </div>
             ))}
@@ -4052,33 +4060,34 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
 
         {pane === "chart" && (
           <div>
-            <div style={{ display: "flex", gap: 10, fontSize: 12, marginBottom: 10 }}>
-              <span style={{ color: "#94a3b8" }}>Last {hist.length}</span>
-              <span>Big <b style={{ color: "#fde68a" }}>{hist.filter(h => h.number >= 5).length}</b></span>
-              <span>Small <b style={{ color: "#fde68a" }}>{hist.filter(h => h.number < 5).length}</b></span>
-              <span>Red <b style={{ color: "#f87171" }}>{hist.filter(h => (h.colors || []).includes("red")).length}</b></span>
-              <span>Green <b style={{ color: "#4ade80" }}>{hist.filter(h => (h.colors || []).includes("green")).length}</b></span>
+            <div style={{ display: "flex", gap: 12, fontSize: 12, marginBottom: 10, color: "#64748b" }}>
+              <span>Last {hist.length}</span>
+              <span>Big <b style={{ color: "#ea580c" }}>{hist.filter(h => h.number >= 5).length}</b></span>
+              <span>Small <b style={{ color: "#0284c7" }}>{hist.filter(h => h.number < 5).length}</b></span>
+              <span>Red <b style={{ color: "#ef4444" }}>{hist.filter(h => (h.colors || []).includes("red")).length}</b></span>
+              <span>Green <b style={{ color: "#22c55e" }}>{hist.filter(h => (h.colors || []).includes("green")).length}</b></span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(10,1fr)", gap: 6 }}>
               {[...hist].reverse().map((h, i) => (
-                <div key={i} title={`period ${h.period}`} style={{ aspectRatio: "1", borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 900, color: "#fff", background: clBall(Number(h.number)), border: "1px solid #0008" }}>{h.number}</div>
+                <div key={i} title={`period ${h.period}`} style={{ aspectRatio: "1", borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 900, color: "#fff", background: clBall(Number(h.number)) }}>{h.number}</div>
               ))}
-              {hist.length === 0 && <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#64748b" }}>No results yet.</div>}
+              {hist.length === 0 && <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#94a3b8" }}>No results yet.</div>}
             </div>
           </div>
         )}
+
         {pane === "mine" && (
           <div style={{ maxHeight: 360, overflowY: "auto" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.4fr 0.9fr 1fr", fontSize: 11, color: "#8b9bb4", padding: "4px 0", fontWeight: 700 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.4fr 0.9fr 1fr", fontSize: 11, color: "#64748b", padding: "4px 0", fontWeight: 800 }}>
               <span>Period</span><span>Order</span><span>Stake</span><span>Result</span>
             </div>
-            {myHist.length === 0 && <div style={{ fontSize: 12, color: "#64748b", padding: "10px 0" }}>No orders yet.</div>}
+            {myHist.length === 0 && <div style={{ fontSize: 12, color: "#94a3b8", padding: "10px 0" }}>No orders yet.</div>}
             {myHist.map((o, i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: "1.2fr 1.4fr 0.9fr 1fr", fontSize: 12, padding: "8px 0", borderTop: "1px solid #1e2a3d", alignItems: "center", fontVariantNumeric: "tabular-nums" }}>
-                <span style={{ color: "#94a3b8" }}>{String(o.period).slice(-5)}</span>
+              <div key={i} style={{ display: "grid", gridTemplateColumns: "1.2fr 1.4fr 0.9fr 1fr", fontSize: 12, padding: "9px 0", borderTop: "1px solid #eef2f7", alignItems: "center", fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ color: "#64748b" }}>{String(o.period).slice(-5)}</span>
                 <span style={{ fontWeight: 800 }}>{String(o.kind) === "number" ? `No. ${o.pick}` : String(o.pick).toUpperCase()}</span>
                 <span>{RM(Number(o.bet))}</span>
-                <span style={{ fontWeight: 800, color: o.status === "won" ? "#4ade80" : o.status === "lost" ? "#f87171" : "#fde68a" }}>
+                <span style={{ fontWeight: 800, color: o.status === "won" ? "#16a34a" : o.status === "lost" ? "#dc2626" : "#b45309" }}>
                   {o.status === "won" ? `+${RM(Number(o.payout) - Number(o.bet))}` : o.status === "lost" ? `-${RM(Number(o.bet))}` : "Pending"}
                 </span>
               </div>
@@ -4115,25 +4124,24 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
       )}
 
       {confirm && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(2,6,12,.7)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 50 }} onClick={() => setConfirm(false)}>
-          <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 480, background: "#0f1725", borderRadius: "18px 18px 0 0", padding: 18, boxSizing: "border-box", border: "1px solid #1e2a3d" }}>
-            <div style={{ fontWeight: 900, fontSize: 16, marginBottom: 12 }}>Confirm order</div>
-            <div style={{ fontSize: 13, lineHeight: 1.9, color: "#cbd5e1" }}>
-              <div>Selection: <b style={{ color: "#fff" }}>{selLabel}</b></div>
-              <div>Quantity: <b style={{ color: "#fff" }}>×{qty}</b></div>
-              <div>Stake: <b style={{ color: "#fff" }}>{RM(base)}</b></div>
-              <div>Total: <b style={{ color: "#fff" }}>{RM(total)}</b></div>
-              <div>Potential return: <b style={{ color: "#4ade80" }}>{RM(potential)}</b></div>
+        <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.45)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 50 }} onClick={() => setConfirm(false)}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 480, background: "#fff", borderRadius: "18px 18px 0 0", padding: 18, boxSizing: "border-box" }}>
+            <div style={{ fontWeight: 900, fontSize: 17, marginBottom: 12, color: "#1f2937" }}>Select {selLabel}</div>
+            <div style={{ fontSize: 14, lineHeight: 2, color: "#475569" }}>
+              <div>Quantity <b style={{ color: "#1f2937" }}>X{qty}</b></div>
+              <div>Stake <b style={{ color: "#1f2937" }}>{RM(base)}</b></div>
+              <div>Total <b style={{ color: "#1f2937" }}>{RM(total)}</b></div>
+              <div>Potential return <b style={{ color: "#16a34a" }}>{RM(potential)}</b></div>
             </div>
             <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-              <button onClick={() => setConfirm(false)} style={{ flex: 1, padding: 13, borderRadius: 10, border: "1px solid #22304a", background: "#0b1220", color: "#cbd5e1", fontWeight: 800, cursor: "pointer" }}>Cancel</button>
-              <button onClick={place} style={{ flex: 1, padding: 13, borderRadius: 10, border: "none", background: "linear-gradient(90deg,#0ea5e9,#2563eb)", color: "#fff", fontWeight: 900, cursor: "pointer" }}>Confirm</button>
+              <button onClick={() => setConfirm(false)} style={{ flex: 1, padding: 14, borderRadius: 10, border: "1px solid #dbe3ef", background: "#fff", color: "#475569", fontWeight: 800, cursor: "pointer" }}>Cancel</button>
+              <button onClick={place} style={{ flex: 1, padding: 14, borderRadius: 10, border: "none", background: "#f97316", color: "#fff", fontWeight: 900, cursor: "pointer" }}>Confirm</button>
             </div>
           </div>
         </div>
       )}
 
-      <div style={{ fontSize: 11, color: "#6b7280", textAlign: "center", lineHeight: 1.5, marginTop: 6 }}>
+      <div style={{ fontSize: 11, color: "#94a3b8", textAlign: "center", lineHeight: 1.5, padding: "6px 16px" }}>
         One order per period. Results are generated when a period closes. 0 is red and violet, 5 is green and violet. Virtual points only.
       </div>
     </div>
