@@ -4111,7 +4111,7 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
                 <span style={{ fontWeight: 800 }}>{String(o.kind) === "number" ? `No. ${o.pick}` : String(o.pick).toUpperCase()}</span>
                 <span>{RM(Number(o.bet))}</span>
                 <span style={{ fontWeight: 800, color: o.status === "won" ? "#16a34a" : o.status === "lost" ? "#dc2626" : "#b45309" }}>
-                  {o.status === "won" ? `+${RM(Number(o.payout) - Number(o.bet))}` : o.status === "lost" ? `-${RM(Number(o.bet))}` : "Pending"}
+                  {o.status === "won" ? `Won ${RM(Number(o.payout))}` : o.status === "lost" ? `-${RM(Number(o.bet))}` : "Pending"}
                 </span>
               </div>
             ))}
@@ -4127,11 +4127,11 @@ function ColorLottery({ supabase, me, reload, say, cfg, onBack }) {
           ))}
           <div onClick={e => e.stopPropagation()} style={{ width: "min(86vw,340px)", borderRadius: 22, padding: "26px 22px", textAlign: "center", color: "#fff", boxShadow: "0 24px 60px #000c", animation: outcome.status === "won" ? "clPop .35s cubic-bezier(.2,1.3,.4,1)" : "clShake .5s ease", background: outcome.status === "won" ? "radial-gradient(120% 90% at 50% 0%,#bbf7d0 0%,#16a34a 45%,#052e16 100%)" : "linear-gradient(180deg,#334155,#0b1220)" }}>
             <div style={{ fontSize: 12, letterSpacing: 2, opacity: .9 }}>PERIOD {outcome.period}</div>
-            <div style={{ fontSize: 46, fontWeight: 900, margin: "6px 0 2px", letterSpacing: 1, textShadow: outcome.status === "won" ? "0 4px 18px #0008" : "none" }}>
+            <div style={{ fontSize: 46, fontWeight: 900, margin: "6px 0 2px", letterSpacing: 1, textShadow: outcome.status === "won" ? "0 4px 18px #0008" : "none", background: outcome.status === "won" ? "linear-gradient(90deg,#fde68a,#fff,#fde68a)" : "none", WebkitBackgroundClip: outcome.status === "won" ? "text" : "border-box", WebkitTextFillColor: outcome.status === "won" ? "transparent" : "#fff" }}>
               {outcome.status === "won" ? "YOU WIN" : "YOU LOSE"}
             </div>
             <div style={{ fontSize: 22, fontWeight: 900, color: outcome.status === "won" ? "#fef9c3" : "#fca5a5" }}>
-              {outcome.status === "won" ? `Total won ${RM(Number(outcome.payout))}` : "No win this time"}
+              {outcome.status === "won" ? `You won ${RM(Number(outcome.payout))}` : "You lose"}
             </div>
             <div style={{ display: "flex", justifyContent: "center", gap: 14, alignItems: "center", marginTop: 18 }}>
               <div style={{ width: 66, height: 66, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 26, fontWeight: 900, border: "3px solid #fff", color: "#fff", background: clBall(Number(outcome.number)) }}>{outcome.number}</div>
